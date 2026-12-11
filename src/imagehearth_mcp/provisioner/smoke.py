@@ -28,6 +28,7 @@ LAYERS = (
     ("is not installed", "models"),
     ("out of memory", "GPU"),
     ("CUDA", "GPU"),
+    ("MPS", "GPU"),
 )
 
 

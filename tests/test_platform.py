@@ -1,3 +1,4 @@
+import collections
 import contextlib
 import json
 import os
@@ -139,6 +140,41 @@ class Processes(unittest.TestCase):
 
     def test_missing_process_counts_as_terminated(self):
         self.assertTrue(processes.terminate(2**22 + 12345, 1))
+
+    def test_listener_pid_finds_this_process(self):
+        import socket
+
+        with socket.socket() as server:
+            server.bind(("127.0.0.1", 0))
+            server.listen()
+            port = server.getsockname()[1]
+
+            self.assertEqual(processes.listener_pid(port), os.getpid())
+
+    def test_listener_pid_without_access_to_every_connection(self):
+        # Como en macOS sin root: la lista global se niega y las conexiones de cada
+        # proceso llegan sin pid.
+        Address = collections.namedtuple("Address", "ip port")
+        Connection = collections.namedtuple(
+            "Connection", "fd family type laddr raddr status"
+        )
+        listening = Connection(3, 2, 1, Address("127.0.0.1", 8080), (), psutil.CONN_LISTEN)
+        other = Connection(4, 2, 1, Address("127.0.0.1", 9090), (), psutil.CONN_LISTEN)
+        server = mock.Mock(pid=4321)
+        server.net_connections.return_value = [other, listening]
+        foreign = mock.Mock(pid=99)
+        foreign.net_connections.side_effect = psutil.AccessDenied(99)
+
+        with (
+            mock.patch.object(
+                processes.psutil, "net_connections", side_effect=psutil.AccessDenied()
+            ),
+            mock.patch.object(
+                processes.psutil, "process_iter", return_value=[foreign, server]
+            ),
+        ):
+            self.assertEqual(processes.listener_pid(8080), 4321)
+            self.assertIsNone(processes.listener_pid(7070))
 
 
 class Paths(unittest.TestCase):

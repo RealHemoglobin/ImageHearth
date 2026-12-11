@@ -1260,6 +1260,12 @@ def completed(stdout="", stderr="", returncode=0):
     return SimpleNamespace(stdout=stdout, stderr=stderr, returncode=returncode)
 
 
+def test_smoke_blames_the_gpu_for_mps_errors():
+    assert smoke.affected_layer("RuntimeError: MPS backend out of memory") == "GPU"
+    assert smoke.affected_layer("Cannot convert a MPS Tensor to float64 dtype") == "GPU"
+    assert smoke.affected_layer("something else") == "engine"
+
+
 def test_smoke_validates_the_image(tmp_path):
     from PIL import Image
 
@@ -1458,6 +1464,26 @@ def test_doctor_missing_venv(machine):
     comfy = healthy_install(machine, manifest.load())
     paths.venv_python(comfy / "venv").unlink()
     assert collect_checks()["environment"].status == doctor.FAIL
+
+
+def test_doctor_warns_when_a_mac_has_no_mps(machine):
+    healthy_install(machine, manifest.load())
+    _, configuration = doctor.check_config()
+
+    def torch(stdout):
+        return lambda *a, **k: completed(stdout)
+
+    check = doctor.check_environment(configuration, torch("2.14.1 False False\n"), "darwin")
+    assert check.status == doctor.WARN
+    assert "MPS" in check.message and check.fix
+    assert check.details["mps_available"] is False
+
+    check = doctor.check_environment(configuration, torch("2.14.1 False True\n"), "darwin")
+    assert check.status == doctor.OK and check.details["mps_available"] is True
+
+    # Fuera de macOS, MPS no cuenta.
+    check = doctor.check_environment(configuration, torch("2.14.1+cu130 True False\n"), "linux")
+    assert check.status == doctor.OK
 
 
 def test_doctor_old_node(machine):
