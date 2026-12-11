@@ -298,7 +298,7 @@ Muestra qué va a borrar y borra solo lo que instaló setup. Los modelos necesit
 
 ### Configuración (opcional)
 
-`setup` escribe lo que necesita en `~/.config/imagehearth/config.toml` en Linux y en `%APPDATA%\imagehearth\config.toml` en Windows. También puedes editarlo:
+`setup` escribe lo que necesita en `~/.config/imagehearth/config.toml` en Linux, en `%APPDATA%\imagehearth\config.toml` en Windows y en `~/Library/Application Support/imagehearth/config.toml` en macOS. También puedes editarlo:
 
 ```toml
 comfy_dir = "~/AI/ComfyUI"      # dónde está instalado ComfyUI

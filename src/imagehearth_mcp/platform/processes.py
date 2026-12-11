@@ -118,25 +118,32 @@ def _runs_as_service(pid, environment):
 def listener_pid(port):
     """PID of the process listening on a local TCP port, or None."""
     try:
-        connections = psutil.net_connections(kind="tcp")
+        connections = [
+            (connection, connection.pid)
+            for connection in psutil.net_connections(kind="tcp")
+        ]
     except (psutil.AccessDenied, OSError):
-        # macOS only lists the connections of the user's own processes one by one.
+        # macOS only lists the connections of the user's own processes one by one,
+        # and those entries have no pid field: it comes from the process itself.
         connections = []
 
         for process in psutil.process_iter():
             try:
-                connections.extend(process.net_connections(kind="tcp"))
+                connections.extend(
+                    (connection, process.pid)
+                    for connection in process.net_connections(kind="tcp")
+                )
             except (psutil.Error, OSError):
                 continue
 
-    for connection in connections:
+    for connection, pid in connections:
         if (
             connection.status == psutil.CONN_LISTEN
             and connection.laddr
             and connection.laddr.port == port
-            and connection.pid
+            and pid
         ):
-            return connection.pid
+            return pid
 
     return None
 
