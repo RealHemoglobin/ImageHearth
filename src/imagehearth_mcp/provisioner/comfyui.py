@@ -133,7 +133,7 @@ def _install_source(pin, target, fetch, records):
         with tarfile.open(archive) as tar:
             tar.extractall(extracted, filter="data")
 
-        top = next(extracted.iterdir())
+        top = next(item for item in extracted.iterdir() if item.is_dir())
         _apply_source(top, target)
     except (OSError, tarfile.TarError, StopIteration) as error:
         raise ProvisionError(
@@ -276,7 +276,7 @@ def install_custom_node(
             with tarfile.open(archive) as tar:
                 tar.extractall(partial / "source", filter="data")
 
-            top = next((partial / "source").iterdir())
+            top = next(item for item in (partial / "source").iterdir() if item.is_dir())
             (top / NODE_PIN_FILE).write_text(pin.sha256, encoding="utf-8")
             records.claim("node", destination)
             shutil.rmtree(destination, ignore_errors=True)

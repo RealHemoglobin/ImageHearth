@@ -70,7 +70,7 @@ def read_key():
     saved = termios.tcgetattr(fd)
 
     try:
-        tty.setcbreak(fd)
+        tty.setcbreak(fd, termios.TCSADRAIN)  # TCSAFLUSH (el defecto) descarta teclas ya pulsadas
         char = _read_byte(os, fd)
 
         if char == ESCAPE:

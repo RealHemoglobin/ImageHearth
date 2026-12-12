@@ -265,7 +265,7 @@ class FakeTermios:
 @pytest.mark.parametrize("failure", [None, KeyboardInterrupt])
 def test_read_key_restores_the_terminal(monkeypatch, failure):
     fake = FakeTermios()
-    fake_tty = types.SimpleNamespace(setcbreak=lambda fd: fake.calls.append("cbreak"))
+    fake_tty = types.SimpleNamespace(setcbreak=lambda fd, when: fake.calls.append("cbreak"))
 
     class Stdin:
         def fileno(self):
@@ -311,7 +311,7 @@ def posix_terminal(monkeypatch, text):
     stdin = ScriptedStdin(text)
     monkeypatch.setitem(sys.modules, "termios", fake)
     monkeypatch.setitem(
-        sys.modules, "tty", types.SimpleNamespace(setcbreak=lambda fd: fake.calls.append("cbreak"))
+        sys.modules, "tty", types.SimpleNamespace(setcbreak=lambda fd, when: fake.calls.append("cbreak"))
     )
     monkeypatch.setitem(
         sys.modules,
