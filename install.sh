@@ -9,7 +9,7 @@
 #
 # Everything is inside main(), so a cut-off download can't run half a script.
 
-VERSION="1.0.0"
+VERSION="1.0.1"
 DOCS="https://github.com/RealHemoglobin/ImageHearth"
 
 fail() {

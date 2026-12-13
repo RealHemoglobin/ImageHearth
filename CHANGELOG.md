@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-13 (1.0.1)
+
+- ImageHearth 1.0.1. A patch release: the pinned ComfyUI, the models and the install record format don't change.
+- macOS: with `llama-server` running in `auto` mode, finding the process that listens on its port no longer fails with `AttributeError` without root.
+- macOS: `doctor` warns when PyTorch can't use the Mac's GPU (MPS), since ComfyUI would run on the CPU. A smoke test that fails because of MPS is blamed on the GPU layer.
+- Installing ComfyUI and custom nodes takes the top folder of the source archive, not whatever entry comes first.
+- The interactive menu of `setup` no longer discards keys pressed before it was ready to read them.
+- Docs: where `config.toml` is on macOS, and how to test on a Mac.
+
 ## 2026-11-17 (1.0.0)
 
 - ImageHearth 1.0.0. Bumped the version everywhere (package, installers, `server.json` and docs) and removed the beta wording. The README support table has levels: 1 supported, 2 expected to work, 3 experimental or untested.

@@ -119,7 +119,7 @@ Sin Git, descarga el ZIP desde GitHub y ejecuta el mismo script dentro de la car
 **Lo más avanzado: a mano.** Con [uv](https://docs.astral.sh/uv/getting-started/installation/) instalado:
 
 ```bash
-uv tool install --python 3.13 imagehearth-mcp==1.0.0
+uv tool install --python 3.13 imagehearth-mcp==1.0.1
 imagehearth-mcp setup
 imagehearth-mcp connect --detect
 ```
