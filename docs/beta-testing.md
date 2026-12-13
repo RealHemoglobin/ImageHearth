@@ -21,6 +21,18 @@ Please try it **without help first**: where you get stuck is what we most want t
 
 If you'd like to go further: interrupt a download and run setup again, use an existing ComfyUI, keep a local language model loaded, or run `imagehearth-mcp uninstall` and check what it leaves.
 
+## On a Mac
+
+macOS has never been run, so the first report from a Mac is the most useful one. You need Apple Silicon and macOS 14 or newer; Macs with Intel aren't supported. Memory is shared with the system, so the profile depends on it: `mac-fast` (SDXL Turbo, 6.9 GB) asks for 16 GB, and `mac-quality` and `mac-full` (FLUX Dev and Kontext in GGUF) ask for 32 GB.
+
+1. Install with `--experimental`: `curl -LsSf https://raw.githubusercontent.com/RealHemoglobin/ImageHearth/main/install.sh | sh -s -- --experimental`. Close the heavy apps first: they use the same memory as the GPU.
+2. Note whether setup's test image finishes, how long it takes and whether it looks right. A black or noisy image is a failure, even if setup says it worked.
+3. Run `imagehearth-mcp doctor`. The environment line must not warn about MPS: if it does, ComfyUI is running on the CPU.
+4. Restart your agent and ask for a fast image. With `mac-quality` or `mac-full`, also a high-quality image and an edit.
+5. If you use Ollama or LM Studio, keep a model loaded while you generate and check that it comes back afterwards.
+
+Add the Mac model, its memory and the macOS version to the report below.
+
 ## How to report
 
 Whether it worked or not, [open an issue](https://github.com/RealHemoglobin/ImageHearth/issues/new/choose). If something failed, use the installation template. If it worked, please send this:

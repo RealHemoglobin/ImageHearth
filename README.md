@@ -300,7 +300,7 @@ It shows what it will remove and removes only what setup and `connect` installed
 
 ### Settings (optional)
 
-`setup` writes what it needs in `~/.config/imagehearth/config.toml` on Linux and `%APPDATA%\imagehearth\config.toml` on Windows. You can also edit it:
+`setup` writes what it needs in `~/.config/imagehearth/config.toml` on Linux, `%APPDATA%\imagehearth\config.toml` on Windows and `~/Library/Application Support/imagehearth/config.toml` on macOS. You can also edit it:
 
 ```toml
 comfy_dir = "~/AI/ComfyUI"      # where ComfyUI is installed

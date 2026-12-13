@@ -239,7 +239,7 @@ def check_comfyui(config, records):
     )
 
 
-def check_environment(config, run):
+def check_environment(config, run, system=sys.platform):
     from imagehearth_mcp.platform import paths
 
     python = paths.find_venv_python(config.COMFY_DIR)
@@ -280,16 +280,25 @@ def check_environment(config, run):
         )
 
     torch_version, *flags = result.stdout.strip().split()
-    return Check(
-        "environment",
-        OK,
-        f"PyTorch {torch_version}",
-        details={
-            "torch": torch_version,
-            "cuda_available": flags[:1] == ["True"],
-            "mps_available": flags[1:2] == ["True"],
-        },
-    )
+    details = {
+        "torch": torch_version,
+        "cuda_available": flags[:1] == ["True"],
+        "mps_available": flags[1:2] == ["True"],
+    }
+
+    # Sin MPS, ComfyUI arranca igual en la CPU y cada imagen tarda minutos sin decir por qué.
+    if system == "darwin" and not details["mps_available"]:
+        return Check(
+            "environment",
+            WARN,
+            f"PyTorch {torch_version} can't use the Mac's GPU (MPS): ComfyUI would run "
+            "on the CPU, very slowly.",
+            "It needs Apple Silicon and macOS 14 or newer. Update macOS and run "
+            "`imagehearth-mcp setup --experimental` again.",
+            details,
+        )
+
+    return Check("environment", OK, f"PyTorch {torch_version}", details=details)
 
 
 def check_node(config, session):
@@ -727,12 +736,11 @@ def collect(verify_hashes=False, session=requests, run=subprocess.run, detection
             }
 
         checks["comfyui"] = check_comfyui(config, records)
+        detection = detection or detect.detect(extra_paths=[config.COMFY_DIR])
 
         if checks["comfyui"].status != FAIL:
-            checks["environment"] = check_environment(config, run)
+            checks["environment"] = check_environment(config, run, detection.system)
             checks["node"] = check_node(config, session)
-
-        detection = detection or detect.detect(extra_paths=[config.COMFY_DIR])
 
         if checks["comfyui"].status != FAIL and catalog is not None:
             checks["custom_nodes"] = check_custom_nodes(config, records, catalog)
