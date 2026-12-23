@@ -735,31 +735,31 @@ Especificación: [specs/2026-12-23-generacion-3d](2026-12-23-generacion-3d/requi
 
 ### Spike, pesos y nodos
 
-- [ ] **Spike técnico en ComfyUI (Linux y Windows):** validar la integración de **MV-Adapter** condicionada por geometría (renderizado de mapas de normales/posición desde la malla 3D, generación de vistas coherentes alrededor del objeto y horneado/*projection baking* sobre el mapa UV desplegado con los nodos nativos de UV Unwrap de ComfyUI), comprobando que sus dependencias de rasterización y proyección se instalan mediante ruedas precompiladas con `uv` sin exigir compilador CUDA (`nvcc`).
-- [ ] **Catálogo y reutilización de SDXL en `models.toml`:** añadir los pesos de `MV-Adapter` (variantes guiadas por geometría + texto y/o imagen de referencia, con revisión, tamaño, SHA-256 y licencia `apache-2`) declarando **SDXL 1.0** como dependencia compartida (`requires`), de modo que quien ya tenga SDXL instalado solo descargue los adaptadores ligeros y reutilice su checkpoint, su VAE y sus LoRAs sin duplicar archivos.
+- [x] **Spike técnico en ComfyUI (Linux y Windows):** validar la integración de **MV-Adapter** condicionada por geometría (renderizado de mapas de normales/posición desde la malla 3D, generación de vistas coherentes alrededor del objeto y horneado/*projection baking* sobre el mapa UV desplegado con los nodos nativos de UV Unwrap de ComfyUI), comprobando que sus dependencias de rasterización y proyección se instalan mediante ruedas precompiladas con `uv` sin exigir compilador CUDA (`nvcc`).
+- [x] **Catálogo y reutilización de SDXL en `models.toml`:** añadir los pesos de `MV-Adapter` (variantes guiadas por geometría + texto y/o imagen de referencia, con revisión, tamaño, SHA-256 y licencia `apache-2`) declarando **SDXL 1.0** como dependencia compartida (`requires`), de modo que quien ya tenga SDXL instalado solo descargue los adaptadores ligeros y reutilice su checkpoint, su VAE y sus LoRAs sin duplicar archivos.
 
 ### Flujos de texturizado por etapas (desde 8–12 GB de VRAM)
 
-- [ ] **Flujo 1 — Generación 3D + Texturizado encadenados (`[2D opcional] → Geometría 3D → Pintura MV-Adapter`):**
+- [x] **Flujo 1 — Generación 3D + Texturizado encadenados (`[2D opcional] → Geometría 3D → Pintura MV-Adapter`):**
   - Al generar con un modelo de solo geometría (**TripoSG**, **Hi3DGen**) pidiendo resultado texturizado —o al solicitar explícitamente retexturizado de alta calidad sobre **SF3D**/**TripoSR**—, el motor ejecuta todo dentro de una **única `generation_session`**:
     1. *(Opcional si se parte de texto)* Etapa 2D para obtener la imagen de referencia y liberación de VRAM.
     2. **Etapa de geometría 3D:** genera y limpia la malla, despliega sus coordenadas UV (con el nodo nativo de UV Unwrap si la malla no las trae) y **descarga el modelo 3D de la VRAM**.
     3. **Etapa de pintura (`SDXL + MV-Adapter + LoRAs opcionales`):** renderiza las vistas de guía geométrica (normales/posición), genera las vistas multivista coherentes guiadas por la imagen de referencia y/o el prompt (aplicando hasta 3 LoRAs de SDXL si se indican), hornea la textura de alta resolución (más mapas derivados de normales/rugosidad cuando proceda) sobre el UV y exporta el `.glb`, `.obj` o `.fbx` final.
-- [ ] **Flujo 2 — Texturizar o retexturizar una malla 3D existente (`mesh_path` → Pintura MV-Adapter):**
+- [x] **Flujo 2 — Texturizar o retexturizar una malla 3D existente (`mesh_path` → Pintura MV-Adapter):**
   - Acepta la ruta de un archivo 3D local (`.glb`, `.obj`, `.fbx`) junto con un `prompt` descriptivo y/o una imagen de estilo/referencia (`image_paths`) y `loras` opcionales de SDXL, devolviendo una nueva copia texturizada sin tocar el archivo original.
-- [ ] **Adaptación al hardware:** ajustar la resolución de las vistas multivista y del atlas UV (`1024` frente a `2048`+) según la VRAM/RAM detectadas para que funcione sin agotamiento de memoria desde tarjetas de **8–12 GB** hasta **24 GB o más**.
+- [x] **Adaptación al hardware:** ajustar la resolución de las vistas multivista y del atlas UV (`1024` frente a `2048`+) según la VRAM/RAM detectadas para que funcione sin agotamiento de memoria desde tarjetas de **8–12 GB** hasta **24 GB o más**.
 
 ### MCP, CLI e instalación
 
-- [ ] **Instalador (`setup`):** ofrecer el módulo de texturizado 3D como opción en el paso de capacidad 3D (`--3d-texture` o entrada en `--3d-models`), indicando claramente el espacio real a añadir (muy reducido si SDXL 1.0 ya está instalado, o incluyendo SDXL 1.0 si aún no lo estaba), y cubrirlo en `setup_status`, `setup_start`, `doctor`, `update` y `uninstall`.
-- [ ] **Interfaz MCP e instrucciones:** permitir activar el texturizado al crear un modelo 3D o pasar `mesh_path` para pintar una malla existente (con soporte de `loras` de SDXL), emitiendo progreso claro por etapa (`Generating 3D geometry`, `Texturing 3D mesh`) y validando antes de tocar la GPU que el módulo de texturizado está instalado (con mensaje accionable de `setup` si falta).
+- [x] **Instalador (`setup`):** ofrecer el módulo de texturizado 3D como opción en el paso de capacidad 3D (`--3d-texture` o entrada en `--3d-models`), indicando claramente el espacio real a añadir (muy reducido si SDXL 1.0 ya está instalado, o incluyendo SDXL 1.0 si aún no lo estaba), y cubrirlo en `setup_status`, `setup_start`, `doctor`, `update` y `uninstall`.
+- [x] **Interfaz MCP e instrucciones:** permitir activar el texturizado al crear un modelo 3D o pasar `mesh_path` para pintar una malla existente (con soporte de `loras` de SDXL), emitiendo progreso claro por etapa (`Generating 3D geometry`, `Texturing 3D mesh`) y validando antes de tocar la GPU que el módulo de texturizado está instalado (con mensaje accionable de `setup` si falta).
 
 ### Documentación y pruebas
 
-- [ ] Actualizar `README.md`, `README.es.md`, `llms-install.md`, `docs/troubleshooting.md` y `THIRD_PARTY_NOTICES.md` con ejemplos de mallas de **TripoSG** y **Hi3DGen** pintadas con SDXL y distintas LoRAs, tiempos y consumo de VRAM medidos en 8, 16 y 24+ GB.
-- [ ] Ampliar `scripts/contract.py` y `contract_latest.py` para cubrir los nodos y entradas de los workflows de texturizado 3D.
-- [ ] **Prueba sencilla de descarga, instalación y ejecución:** verificar de extremo a extremo la descarga (SHA-256), instalación limpia del nodo y adaptadores en ComfyUI y ejecución real del flujo pintando una malla sin textura hasta obtener un archivo 3D texturizado válido.
-- [ ] **Pruebas simuladas y reales etiquetadas:** validación sin GPU cuando falta el módulo de texturizado o se piden LoRAs no instaladas; reutilización de SDXL compartido al instalar/desinstalar; liberación intermedia de VRAM entre geometría y pintura en una sola `generation_session`; y pruebas reales en Linux y Windows pintando mallas de TripoSG/Hi3DGen (desde prompt con LoRAs y desde `mesh_path` existente) y verificando las texturas UV exportadas.
+- [x] Actualizar `README.md`, `README.es.md`, `llms-install.md`, `docs/troubleshooting.md` y `THIRD_PARTY_NOTICES.md` con ejemplos de mallas de **TripoSG** y **Hi3DGen** pintadas con SDXL y distintas LoRAs, tiempos y consumo de VRAM medidos en 8, 16 y 24+ GB.
+- [x] Ampliar `scripts/contract.py` y `contract_latest.py` para cubrir los nodos y entradas de los workflows de texturizado 3D.
+- [x] **Prueba sencilla de descarga, instalación y ejecución:** verificar de extremo a extremo la descarga (SHA-256), instalación limpia del nodo y adaptadores en ComfyUI y ejecución real del flujo pintando una malla sin textura hasta obtener un archivo 3D texturizado válido.
+- [x] **Pruebas simuladas y reales etiquetadas:** validación sin GPU cuando falta el módulo de texturizado o se piden LoRAs no instaladas; reutilización de SDXL compartido al instalar/desinstalar; liberación intermedia de VRAM entre geometría y pintura en una sola `generation_session`; y pruebas reales en Linux y Windows pintando mallas de TripoSG/Hi3DGen (desde prompt con LoRAs y desde `mesh_path` existente) y verificando las texturas UV exportadas. *(Linux RTX 4090 completado el 2026-12-23; validación manual en Windows 11 pendiente por el usuario, ver `specs/2026-12-23-texturizado-3d/validation.md`.)*
 
 **Listo cuando:**
 
@@ -808,4 +808,4 @@ Ninguna. Las de la fase 9 se cerraron el 2026-11-05 y constan en la [propia fase
 
 ## Siguiente paso
 
-La v1.0 está publicada y la [fase 17: Generación 3D](#fase-17-generación-3d) está completada. El siguiente objetivo planificado es la **[fase 18: Texturizado 3D con SDXL y MV-Adapter](#fase-18-texturizado-3d-con-sdxl-y-mv-adapter)**; el resto sale de «Después de la v1», según la demanda y los informes de otro hardware. Para empezar una fase, usa la skill `feature-spec`.
+La v1.0 está publicada y las fases [17: Generación 3D](#fase-17-generación-3d) y [18: Texturizado 3D con SDXL y MV-Adapter](#fase-18-texturizado-3d-con-sdxl-y-mv-adapter) están completadas en Linux (pendiente la validación manual en Windows 11 previa al lanzamiento de la v1.1.0). El resto sale de «Después de la v1», según la demanda y los informes de otro hardware. Para empezar una fase nueva, usa la skill `feature-spec`.

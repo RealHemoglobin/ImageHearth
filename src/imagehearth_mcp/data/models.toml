@@ -1251,6 +1251,30 @@ sha256 = "4621eac3b715484f79303c7152af641fe0b2b14f4d0e3d394fd6922d00f955ec"
 license = "pixal3d-non-commercial"
 requires = ["birefnet", "dino_v3_L_naf", "moge_2_vitl_normal", "trellis_2_shape_vae", "trellis_2_texture_vae"]
 
+# ---- Phase 18: 3D texturing adapters (MV-Adapter geometry-conditioned SDXL 1.0).
+
+[[models]]
+name = "mvadapter_t2mv_sdxl"
+repo = "huanngzh/mv-adapter"
+revision = "6de4033df6b53366f3c009d22f5ec434bb55e59f"
+filename = "mvadapter_tg2mv_sdxl.safetensors"
+dest = "diffusion_models/mvadapter_tg2mv_sdxl.safetensors"
+bytes = 1963750672
+sha256 = "d8bbe3e73f211fb86c83de3080410fa1b7574433f6bb0f0da88031d0ee5404e2"
+license = "apache-2"
+requires = ["sdxl_base", "sdxl_offset_lora"]
+
+[[models]]
+name = "mvadapter_i2mv_sdxl"
+repo = "huanngzh/mv-adapter"
+revision = "6de4033df6b53366f3c009d22f5ec434bb55e59f"
+filename = "mvadapter_ig2mv_sdxl.safetensors"
+dest = "diffusion_models/mvadapter_ig2mv_sdxl.safetensors"
+bytes = 3602537816
+sha256 = "e89a40d81c3977d946183c419690d62bd2d62c6b6683c683e2981776e2e17be7"
+license = "apache-2"
+requires = ["sdxl_base", "sdxl_offset_lora"]
+
 # ---- Catalog by capability (phase 15). One entry per model: the capabilities it has and
 # its precisions, best quality first. `workflow` names the template per capability;
 # `loaders` fills the %UNET%, %CLIP% and %VAE% markers of those templates (the older
@@ -1659,3 +1683,22 @@ offload_mib.3d = { 8 = 4327, 16 = 0, 24 = 0, 32 = 0 }
 8 = "sf3d:fp16"
 16 = "trellis-2:int8"
 24 = "trellis-2:bf16"
+
+# ---- Phase 18: 3D texturing module (MV-Adapter + shared SDXL 1.0 & style LoRAs).
+
+[texture_3d]
+name = "mv-adapter"
+title = "MV-Adapter (SDXL 1.0)"
+license = "apache-2"
+requires_cuda = false
+min_vram_mib = 8000
+precision = "fp16"
+models = ["mvadapter_t2mv_sdxl", "mvadapter_i2mv_sdxl"]
+workflows = { text = "mvadapter_t2mv_sdxl", image = "mvadapter_i2mv_sdxl" }
+loaders = { checkpoint = "sdxl_base", offset_lora = "sdxl_offset_lora", t2mv_adapter = "mvadapter_t2mv_sdxl", i2mv_adapter = "mvadapter_i2mv_sdxl" }
+formats = ["glb", "obj", "fbx"]
+guides = ["text", "image"]
+supports_loras = true
+seconds = { 8 = 36.4, 16 = 38.2, 24 = 38.2, 32 = 38.2 }
+vram_mib = { 8 = 8186, 16 = 10265, 24 = 9736, 32 = 9736 }
+offload_mib = { 8 = 2079, 16 = 0, 24 = 0, 32 = 0 }

@@ -458,6 +458,7 @@ def check_models(config, records, catalog, verify_hashes, system):
             have = ModelSet(
                 {cap: picks for cap, picks in installed.picks.items() if cap in caps},
                 installed.defaults,
+                texture_3d=bool(name == expected and installed.texture_3d),
             )
 
         try:
@@ -471,10 +472,14 @@ def check_models(config, records, catalog, verify_hashes, system):
         if name == expected:
             problems = {item.model.name: str(item.path) for item in bad}
 
-    if expected == ONLY_3D_PROFILE.name or (installed and installed.of("3d")):
+    if expected == ONLY_3D_PROFILE.name or (installed and (installed.of("3d") or installed.texture_3d)):
         have_3d = (
-            ModelSet({"3d": installed.of("3d")}, installed.defaults)
-            if installed and installed.of("3d")
+            ModelSet(
+                {"3d": installed.of("3d")} if installed.of("3d") else {},
+                installed.defaults,
+                texture_3d=installed.texture_3d,
+            )
+            if installed and (installed.of("3d") or installed.texture_3d)
             else catalog.recommended_set(ONLY_3D_PROFILE, 0)
         )
 
@@ -487,22 +492,43 @@ def check_models(config, records, catalog, verify_hashes, system):
         except ProvisionError:
             complete["3d"] = False
 
+    tex_complete = None
+
+    if catalog.texture_3d is not None:
+        tex_states = models.inspect(catalog.texture_3d_weights(), models_dir, extra_paths)
+        tex_bad = [item for item in tex_states if item.state != models.PRESENT]
+
+        if verify_hashes:
+            tex_bad += [
+                item
+                for item in tex_states
+                if item.state == models.PRESENT
+                and models.sha256(item.path) != item.model.sha256
+            ]
+
+        tex_complete = not tex_bad
+
     loras, lora_problems = lora_state(records, catalog, models_dir, extra_paths, verify_hashes)
     details = {
         "models_dir": str(models_dir),
         "profile": expected,
         "profiles": complete,
         "loras": loras,
+        "texture_3d": {
+            "enabled": bool(installed and installed.texture_3d),
+            "installed": bool(tex_complete),
+        },
     }
 
     if lora_problems:
         details["lora_problems"] = lora_problems
 
     if problems:
+        tex_flag = " --3d-texture" if installed and installed.texture_3d else ""
         fix_cmd = (
-            "Run `imagehearth-mcp setup --only-3d`."
+            f"Run `imagehearth-mcp setup --only-3d{tex_flag}`."
             if expected == ONLY_3D_PROFILE.name
-            else f"Run `imagehearth-mcp setup --profile {expected}`."
+            else f"Run `imagehearth-mcp setup --profile {expected}{tex_flag}`."
         )
         return Check(
             "models",
@@ -513,6 +539,11 @@ def check_models(config, records, catalog, verify_hashes, system):
         )
 
     method = "SHA-256" if verify_hashes else "size"
+    tex_text = (
+        f" 3D texturing: {catalog.texture_3d.title}."
+        if installed and installed.texture_3d and catalog.texture_3d is not None
+        else ""
+    )
     found = f" LoRAs: {', '.join(loras)}." if loras else ""
 
     if lora_problems:
@@ -521,7 +552,7 @@ def check_models(config, records, catalog, verify_hashes, system):
             "models",
             WARN,
             f"Profile {expected} complete (checked by {method}), but these LoRAs are "
-            f"missing or damaged: {', '.join(lora_problems)}.{found}",
+            f"missing or damaged: {', '.join(lora_problems)}.{tex_text}{found}",
             f"Run `imagehearth-mcp setup --loras {','.join([*loras, *lora_problems])}` to "
             f"download them again, or `--loras {keep}` to drop them.",
             details,
@@ -530,7 +561,7 @@ def check_models(config, records, catalog, verify_hashes, system):
     return Check(
         "models",
         OK,
-        f"Profile {expected} complete (checked by {method}).{found}",
+        f"Profile {expected} complete (checked by {method}).{tex_text}{found}",
         details=details,
     )
 
@@ -580,7 +611,7 @@ def check_quality_model(config, records, catalog):
 
         listing[capability] = items
 
-    summary = " ".join(
+    summary_parts = [
         f"{selection.CAPABILITY_LABELS[cap]}: "
         + ", ".join(
             f"{item['model']} {item['precision']}" + (" (default)" if item["default"] and len(items) > 1 else "")
@@ -589,12 +620,33 @@ def check_quality_model(config, records, catalog):
         + "."
         for cap, items in listing.items()
         if items
-    )
+    ]
+    tex_detail = None
+
+    if model_set and model_set.texture_3d and catalog.texture_3d is not None:
+        tex_mod = catalog.texture_3d
+        tex_lics = [
+            catalog.licenses[k].name
+            for k in dict.fromkeys((tex_mod.license, *(w.license for w in catalog.texture_3d_weights())))
+        ]
+        tex_detail = {
+            "name": tex_mod.name,
+            "title": tex_mod.title,
+            "precision": tex_mod.precision,
+            "licenses": tex_lics,
+            "commercial_use": True,
+        }
+        summary_parts.append(f"3D texturing: {tex_mod.name} {tex_mod.precision}.")
+
+    summary = " ".join(summary_parts)
     notice_suffix = (" " + " ".join(notices)) if notices else ""
     extra_details = {"license_notices": notices} if notices else {}
 
+    if tex_detail is not None:
+        extra_details["texture_3d"] = tex_detail
+
     if installed is None:
-        status = OK if listing.get("3d") else SKIP
+        status = OK if (listing.get("3d") or tex_detail is not None) else SKIP
         return Check(
             "quality_model",
             status,

@@ -74,8 +74,26 @@ def _build_parser():
     setup.add_argument(
         "--only-3d",
         action="store_true",
-        help="Install or update only ComfyUI and 3D models, skipping 2D profiles and "
-        "models (keeps any previously installed 2D models untouched).",
+        help="Install or update only ComfyUI and 3D models (and/or --3d-texture), skipping "
+        "2D profiles and models (keeps any previously installed 2D models untouched).",
+    )
+    tex_group = setup.add_mutually_exclusive_group()
+    tex_group.add_argument(
+        "--3d-texture",
+        dest="texture_3d",
+        action="store_true",
+        default=None,
+        help="Enable 3D mesh texturing and retexturing with SDXL 1.0 + MV-Adapter (paints "
+        "TripoSG / Hi3DGen meshes, retextures SF3D / TripoSR, or textures local .glb/.obj/.fbx "
+        "files via mesh_path, reusing SDXL 1.0 and style LoRAs if already installed).",
+    )
+    tex_group.add_argument(
+        "--no-3d-texture",
+        dest="texture_3d",
+        action="store_false",
+        default=None,
+        help="Disable and remove the 3D texturing adapters (keeps SDXL 1.0 and style LoRAs "
+        "if sdxl is still installed as a quality model).",
     )
     setup.add_argument(
         "--quality-model",
@@ -88,7 +106,7 @@ def _build_parser():
         help="Style LoRAs for SDXL 1.0: a comma-separated list of names, all or none. On "
         "an existing installation it fixes the set: the ones missing are downloaded and "
         "the others deleted. Without it the LoRAs are left as they are. Needs sdxl "
-        "among the quality models.",
+        "among the quality models or --3d-texture enabled.",
     )
     setup.add_argument(
         "--variant",

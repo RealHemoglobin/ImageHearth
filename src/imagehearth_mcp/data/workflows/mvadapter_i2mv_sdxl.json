@@ -1,0 +1,116 @@
+{
+  "1": {
+    "class_type": "CheckpointLoaderSimple",
+    "inputs": {
+      "ckpt_name": "%CHECKPOINT%"
+    }
+  },
+  "2": {
+    "class_type": "LoraLoader",
+    "inputs": {
+      "lora_name": "%OFFSET_LORA%",
+      "strength_model": 0.5,
+      "strength_clip": 0.5,
+      "model": [
+        "1",
+        0
+      ],
+      "clip": [
+        "1",
+        1
+      ]
+    }
+  },
+  "3": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "%PROMPT%",
+      "clip": [
+        "2",
+        1
+      ]
+    }
+  },
+  "4": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "%NEGATIVE%",
+      "clip": [
+        "2",
+        1
+      ]
+    }
+  },
+  "5": {
+    "class_type": "ImageHearthLoad3DFile",
+    "inputs": {
+      "mesh_file": "%MESH%"
+    }
+  },
+  "6": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "%IMAGE%"
+    }
+  },
+  "7": {
+    "class_type": "ImageHearthPrepareReference",
+    "inputs": {
+      "image": [
+        "6",
+        0
+      ],
+      "mask": [
+        "6",
+        1
+      ],
+      "remove_bg": "%REMOVEBG%",
+      "birefnet_name": "%BIREFNET%"
+    }
+  },
+  "8": {
+    "class_type": "ImageHearthMVAdapterTexture",
+    "inputs": {
+      "model": [
+        "2",
+        0
+      ],
+      "positive": [
+        "3",
+        0
+      ],
+      "negative": [
+        "4",
+        0
+      ],
+      "vae": [
+        "1",
+        2
+      ],
+      "mesh": [
+        "5",
+        0
+      ],
+      "adapter_name": "%ADAPTER%",
+      "seed": "%SEED%",
+      "steps": 28,
+      "cfg": 3.0,
+      "uv_size": "%UVSIZE%",
+      "reference_image": [
+        "7",
+        0
+      ]
+    }
+  },
+  "9": {
+    "class_type": "ImageHearthSave3D",
+    "inputs": {
+      "mesh": [
+        "8",
+        0
+      ],
+      "format": "%FORMAT%",
+      "filename_prefix": "%PREFIX%"
+    }
+  }
+}

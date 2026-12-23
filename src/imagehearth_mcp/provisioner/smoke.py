@@ -110,18 +110,97 @@ def _synthetic_rgba_reference(folder):
     return path
 
 
+def _synthetic_untextured_glb(folder):
+    """Minimal valid untextured triangle cube GLB for texture-only smoke tests."""
+    import json
+
+    verts = [
+        -0.4, -0.4, -0.4,  0.4, -0.4, -0.4,  0.4,  0.4, -0.4, -0.4,  0.4, -0.4,
+        -0.4, -0.4,  0.4,  0.4, -0.4,  0.4,  0.4,  0.4,  0.4, -0.4,  0.4,  0.4,
+    ]
+    indices = [
+        0, 2, 1, 0, 3, 2,  4, 5, 6, 4, 6, 7,  0, 1, 5, 0, 5, 4,
+        2, 3, 7, 2, 7, 6,  0, 4, 7, 0, 7, 3,  1, 2, 6, 1, 6, 5,
+    ]
+    v_bin = struct.pack(f"<{len(verts)}f", *verts)
+    i_bin = struct.pack(f"<{len(indices)}H", *indices)
+    bin_chunk = v_bin + i_bin
+    bin_pad = (4 - (len(bin_chunk) % 4)) % 4
+    bin_chunk += b"\x00" * bin_pad
+
+    gltf = {
+        "asset": {"version": "2.0"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"mesh": 0}],
+        "meshes": [
+            {
+                "primitives": [
+                    {
+                        "attributes": {"POSITION": 0},
+                        "indices": 1,
+                    }
+                ]
+            }
+        ],
+        "buffers": [{"byteLength": len(bin_chunk)}],
+        "bufferViews": [
+            {"buffer": 0, "byteOffset": 0, "byteLength": len(v_bin)},
+            {"buffer": 0, "byteOffset": len(v_bin), "byteLength": len(i_bin)},
+        ],
+        "accessors": [
+            {
+                "bufferView": 0,
+                "componentType": 5126,
+                "count": 8,
+                "type": "VEC3",
+                "min": [-0.4, -0.4, -0.4],
+                "max": [0.4, 0.4, 0.4],
+            },
+            {
+                "bufferView": 1,
+                "componentType": 5123,
+                "count": len(indices),
+                "type": "SCALAR",
+            },
+        ],
+    }
+    json_bytes = json.dumps(gltf).encode("utf-8")
+    json_pad = (4 - (len(json_bytes) % 4)) % 4
+    json_chunk = json_bytes + (b" " * json_pad)
+    total = 12 + 8 + len(json_chunk) + 8 + len(bin_chunk)
+    glb = (
+        struct.pack("<4sII", b"glTF", 2, total)
+        + struct.pack("<II", len(json_chunk), 0x4E4F534A)
+        + json_chunk
+        + struct.pack("<II", len(bin_chunk), 0x004E4942)
+        + bin_chunk
+    )
+    path = Path(folder) / "smoke_mesh.glb"
+    path.write_bytes(glb)
+    return path
+
+
 def main():
     from imagehearth_mcp.engine import catalog
     from imagehearth_mcp.engine.image_router import create_image
     from imagehearth_mcp.engine.mesh_router import create_3d
 
     try:
-        if catalog.installed_models("fast") or catalog.installed_models("high"):
+        if catalog.installed_models("fast"):
             print(create_image(PROMPT, mode="generate", width=SIZE, height=SIZE))
-        else:
+        elif catalog.installed_models("3d"):
             with tempfile.TemporaryDirectory() as folder:
                 ref = _synthetic_rgba_reference(folder)
                 print(create_3d(image_paths=[str(ref)], format="glb"))
+        elif catalog.installed_texture_3d() is not None:
+            with tempfile.TemporaryDirectory() as folder:
+                mesh_in = _synthetic_untextured_glb(folder)
+                print(create_3d(mesh_path=str(mesh_in), prompt=PROMPT, format="glb"))
+        elif catalog.installed_models("high"):
+            print(create_image(PROMPT, mode="generate", quality="high", width=SIZE, height=SIZE))
+        else:
+            print(create_image(PROMPT, mode="generate", width=SIZE, height=SIZE))
     except Exception as error:
         print(str(error).replace("\n", " "), file=sys.stderr)
         sys.exit(1)

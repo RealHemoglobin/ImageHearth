@@ -34,16 +34,66 @@ def free_port():
 
 LORA_WORKFLOW = "sdxl_base.json with 3 chained LoRAs"
 MULTIVIEW_WORKFLOW = "trellis_2.json with 4 multiview references"
+MVADAPTER_T2MV_LORA_WORKFLOW = "mvadapter_t2mv_sdxl.json with 3 chained LoRAs"
+MVADAPTER_I2MV_LORA_WORKFLOW = "mvadapter_i2mv_sdxl.json with 3 chained LoRAs"
+
+
+def _sample_loras():
+    from imagehearth_mcp.engine import loras
+
+    catalog = manifest.load().loras
+    return [loras.Selected(lora, lora.weight) for lora in list(catalog.values())[: loras.MAX_LORAS]]
 
 
 def lora_workflow():
     """`sdxl_base` as the engine builds it with the most LoRAs a request can have."""
-    from imagehearth_mcp.engine import loras, workflow_runner
+    from imagehearth_mcp.engine import workflow_runner
 
-    catalog = manifest.load().loras
-    chosen = [loras.Selected(lora, lora.weight) for lora in list(catalog.values())[: loras.MAX_LORAS]]
     template = json.loads((config.WORKFLOWS_DIR / "sdxl_base.json").read_text(encoding="utf-8"))
-    return workflow_runner.apply_loras(template, chosen)
+    return workflow_runner.apply_loras(template, _sample_loras())
+
+
+def mvadapter_texture_workflows():
+    """Both MV-Adapter 3D texturing templates (`t2mv` and `i2mv`) with 3 chained LoRAs."""
+    from types import SimpleNamespace
+
+    from imagehearth_mcp.engine import mesh_router
+
+    dummy_tex = SimpleNamespace(
+        workflows={"text": "mvadapter_t2mv_sdxl", "image": "mvadapter_i2mv_sdxl"},
+        loaders={
+            "checkpoint": "sd_xl_base_1.0.safetensors",
+            "offset_lora": "sd_xl_offset_example-lora_1.0.safetensors",
+            "t2mv_adapter": "mvadapter_tg2mv_sdxl.safetensors",
+            "i2mv_adapter": "mvadapter_ig2mv_sdxl.safetensors",
+        },
+        birefnet_filename="birefnet.safetensors",
+    )
+    chosen_loras = tuple(_sample_loras())
+    wf_t2mv, _ = mesh_router.build_texture_3d_workflow(
+        tex_mod=dummy_tex,
+        uploaded_mesh="imagehearth/contract/mesh.glb",
+        fmt="glb",
+        asset_id="contract_t2mv",
+        prompt="carved oak chest",
+        negative_prompt="blurry",
+        loras=chosen_loras,
+        uploaded_reference=None,
+        total_vram_mib=24000,
+    )
+    wf_i2mv, _ = mesh_router.build_texture_3d_workflow(
+        tex_mod=dummy_tex,
+        uploaded_mesh="imagehearth/contract/mesh.glb",
+        fmt="fbx",
+        asset_id="contract_i2mv",
+        prompt="carved oak chest",
+        negative_prompt="blurry",
+        loras=chosen_loras,
+        uploaded_reference="imagehearth/contract/ref.png",
+        remove_bg=True,
+        total_vram_mib=8192,
+    )
+    return wf_t2mv, wf_i2mv
 
 
 def multiview_3d_workflow():
@@ -79,6 +129,9 @@ def workflows():
     }
     found[LORA_WORKFLOW] = lora_workflow()
     found[MULTIVIEW_WORKFLOW] = multiview_3d_workflow()
+    wf_t2mv, wf_i2mv = mvadapter_texture_workflows()
+    found[MVADAPTER_T2MV_LORA_WORKFLOW] = wf_t2mv
+    found[MVADAPTER_I2MV_LORA_WORKFLOW] = wf_i2mv
     return found
 
 
@@ -157,6 +210,20 @@ def install_nodes(base_dir, python=None):
     for filename in comfyui.NODE_FILES:
         shutil.copy2(status_src / filename, status_dst / filename)
 
+    constraints_args = ()
+
+    if torch is not None and torch.packages:
+        constraints_file = base_dir / "torch-constraints.txt"
+        constraints_file.write_text("\n".join(torch.packages) + "\n", encoding="utf-8")
+        constraints_args = (
+            "--constraint",
+            str(constraints_file),
+            "--extra-index-url",
+            torch.index,
+            "--index-strategy",
+            "unsafe-best-match",
+        )
+
     for pin in loaded.nodes.values():
         archive = base_dir / f"{pin.name}.tar.gz"
         comfyui._download_archive(pin, archive)
@@ -169,10 +236,6 @@ def install_nodes(base_dir, python=None):
         destination = base_dir / "custom_nodes" / pin.folder
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(top), str(destination))
-        extra_index = ()
-
-        if pin.use_torch_index and torch is not None and torch.index:
-            extra_index = ("--extra-index-url", torch.index, "--index-strategy", "unsafe-best-match")
 
         subprocess.run(
             [
@@ -186,7 +249,7 @@ def install_nodes(base_dir, python=None):
                 str(python),
                 "--target",
                 str(packages),
-                *extra_index,
+                *constraints_args,
                 *pin.packages,
             ],
             check=True,

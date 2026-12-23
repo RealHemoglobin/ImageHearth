@@ -37,6 +37,7 @@ class InstallManifest:
         # records from before: `selection.installed_set` deduces them from the profile.
         self.models = values.get("models") or {}
         self.defaults = values.get("defaults") or {}
+        self.texture_3d = bool(values.get("texture_3d", False))
         # RealVisXL is still the SDXL of the installation (from before SDXL 1.0).
         self.legacy_quality = bool(values.get("legacy_quality", False))
         self._normalize_legacy_profile()
@@ -120,6 +121,7 @@ class InstallManifest:
                     "edit_precision": self.edit_precision,
                     "models": self.models,
                     "defaults": self.defaults,
+                    "texture_3d": self.texture_3d,
                     "legacy_quality": self.legacy_quality,
                     "entries": self.entries,
                     "settings": self.settings,

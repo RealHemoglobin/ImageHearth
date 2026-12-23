@@ -70,12 +70,16 @@ def _downloaded_bytes(job, catalog, models_dir):
         return None
 
     try:
-        if job.get("models"):
+        if job.get("models") or job.get("texture_3d"):
             picks = {
                 cap: tuple(catalog.parse_pick(cap, text) for text in texts)
-                for cap, texts in job["models"].items()
+                for cap, texts in (job.get("models") or {}).items()
             }
-            wanted = manifest.ModelSet(picks, job.get("defaults") or {})
+            wanted = manifest.ModelSet(
+                picks,
+                job.get("defaults") or {},
+                texture_3d=bool(job.get("texture_3d", False)),
+            )
             profile = catalog.build_set(selection.profile_for(catalog, profile, wanted), wanted)
         else:
             profile = catalog.resolve(
@@ -115,6 +119,7 @@ def _job_status(catalog, models_dir):
         "profile": job.get("profile"),
         "quality_model": job.get("quality_model") or None,
         "models": job.get("models") or None,
+        "texture_3d": job.get("texture_3d"),
         "error": job.get("error"),
         "model_bytes": _downloaded_bytes(job, catalog, models_dir),
         "log": str(config.SETUP_JOB_LOG),
@@ -232,7 +237,7 @@ def status():
     job = _job_status(catalog, models_dir)
     install_folders = _install_folders(records)
     has_2d_installed = any(p["installed"] for p in profiles)
-    has_3d_installed = bool(
+    has_3d_gen_installed = bool(
         model_set
         and model_set.of("3d")
         and all(
@@ -240,6 +245,10 @@ def status():
             for entry in catalog_models["3d"]
             if entry["name"] in {p.model for p in model_set.of("3d")}
         )
+    )
+    tex_status = _texture_3d_status(catalog, model_set, models_dir, extra, vram, detection)
+    has_3d_installed = has_3d_gen_installed or bool(
+        model_set and model_set.texture_3d and tex_status and tex_status["installed"]
     )
     has_any_installed = has_2d_installed or has_3d_installed
 
@@ -264,11 +273,13 @@ def status():
         "install_folder": install_folders,
         "profiles": profiles,
         "models": catalog_models,
+        "texture_3d": tex_status,
         "incompatible_3d_models": incompatible_3d,
         "quality_models": catalog_models["high"],
         "installed_models": _installed_listing(model_set),
         "loras": {
             "only_with": "sdxl",
+            "also_with_texture_3d": True,
             "available": _lora_entries(catalog, models_dir, extra, records),
         },
         "installed_quality_model": (
@@ -361,8 +372,63 @@ def _next_step(
     return "Installed. Use create_image."
 
 
-def _installed_listing(model_set):
+def _texture_3d_status(catalog, model_set, models_dir, extra, vram, detection):
+    info = catalog.describe_texture_3d(vram, detection=detection)
+
+    if info is None:
+        return None
+
+    all_states = models.inspect(catalog.texture_3d_weights(), models_dir, extra)
+    adapter_states = models.inspect(catalog.texture_3d_adapter_weights(), models_dir, extra)
+    pending_bytes = sum(s.model.bytes for s in all_states if s.state != models.PRESENT)
+    pending_adapters = sum(s.model.bytes for s in adapter_states if s.state != models.PRESENT)
+    all_present = all(s.state == models.PRESENT for s in all_states)
+    sdxl_present = any(
+        s.state == models.PRESENT
+        for s in models.inspect([catalog.models["sdxl_base"]], models_dir, extra)
+    )
+    recorded = bool(model_set and model_set.texture_3d)
+    reason = None
+
+    if not info["supported"]:
+        reason = (
+            "Requires an NVIDIA GPU with CUDA."
+            if info["requires_cuda"]
+            else "Not supported on this platform."
+        )
+
     return {
+        "name": info["name"],
+        "title": info["title"],
+        "precision": info["precision"],
+        "supported": info["supported"],
+        "unsupported_reason": reason,
+        "requires_cuda": info["requires_cuda"],
+        "installed": all_present,
+        "enabled": recorded or all_present,
+        "download_with_sdxl_gb": round(info["total_bytes"] / 1e9, 1),
+        "download_adapters_only_gb": round(info["adapter_bytes"] / 1e9, 1),
+        "pending_gb": round(pending_bytes / 1e9, 1),
+        "pending_adapters_only_gb": round(pending_adapters / 1e9, 1),
+        "sdxl_already_present": sdxl_present,
+        "min_vram_mib": info["min_vram_mib"],
+        "fits_this_gpu": info["fits"],
+        "seconds_per_mesh": info["seconds"],
+        "gpu_memory_gb": None if info["vram_mib"] is None else round(info["vram_mib"] / 1024, 1),
+        "moves_to_ram_gb": round((info["offload_mib"] or 0) / 1024, 1),
+        "guides": info["guides"],
+        "supports_loras": info["supports_loras"],
+        "formats": info["formats"],
+        "commercial_use": info["commercial_use"],
+        "licenses": [
+            {"name": lic.name, "url": lic.url, "summary": lic.summary}
+            for lic in info["licenses"]
+        ],
+    }
+
+
+def _installed_listing(model_set):
+    listing = {
         cap: [
             {"model": pick.model, "precision": pick.precision, "default": pick == model_set.default(cap)}
             for pick in model_set.of(cap)
@@ -370,6 +436,11 @@ def _installed_listing(model_set):
         for cap in manifest.CAPABILITIES
         if model_set and model_set.of(cap)
     }
+
+    if model_set and model_set.texture_3d:
+        listing["3d_texture"] = True
+
+    return listing
 
 
 def _model_entry(info, capability, model_set, models_dir, extra, catalog, vram=0):
@@ -468,11 +539,11 @@ def _validate_loras(loras, catalog, target):
     if names is None:
         return None
 
-    if target is None or target.pick("high", "sdxl") is None:
+    if target is None or not target.supports_sdxl_loras():
         raise ValueError(
-            "LoRAs only work with the sdxl quality model, and this installation would not "
-            "have it. Nothing was started: ask the user to choose sdxl in quality_models, "
-            "or leave loras empty."
+            "LoRAs only work with the sdxl quality model (or texture_3d=True), and this "
+            "installation would not have it. Nothing was started: ask the user to choose "
+            "sdxl in quality_models, enable texture_3d=True, or leave loras empty."
         )
 
     return names
@@ -511,12 +582,15 @@ def _model_lists(fast_models, quality_models, edit_models, quality_model, models
         cleaned = [text.strip() for text in texts if text.strip()]
 
         if cleaned:
-            found[capability] = cleaned
+            if capability in manifest.OPTIONAL_CAPABILITIES and [t.lower() for t in cleaned] == ["none"]:
+                found[capability] = ()
+            else:
+                found[capability] = cleaned
 
     return found
 
 
-def _target(catalog, base, lists, records, vram, detection=None):
+def _target(catalog, base, lists, records, vram, detection=None, texture_3d=None):
     """(old set, request, target set, resolved profile) after this request, or ValueError."""
     from types import SimpleNamespace
 
@@ -529,6 +603,7 @@ def _target(catalog, base, lists, records, vram, detection=None):
         quality_models=lists.get("high"),
         edit_models=lists.get("edit"),
         models_3d=lists.get("3d"),
+        texture_3d=texture_3d,
         quality_model=None,
         variant=None,
     )
@@ -642,6 +717,7 @@ def _spawn(
     edit_models="",
     models_3d="",
     only_3d="",
+    texture_3d="",
 ):
     command = [
         sys.executable,
@@ -656,6 +732,7 @@ def _spawn(
         edit_models,
         models_3d,
         only_3d,
+        texture_3d,
     ]
 
     while len(command) > 5 and not command[-1]:
@@ -685,7 +762,11 @@ def start(
     edit_models=None,
     models_3d=None,
     only_3d=False,
+    texture_3d=None,
 ):
+    if texture_3d is not None and not isinstance(texture_3d, bool):
+        raise ValueError("texture_3d must be True, False or None.")
+
     _validate(profile, accept_licenses, existing_comfyui, install_dir, only_3d=only_3d)
     catalog = manifest.load()
     detection = detect.detect(disk_path=config.DATA_DIR, extra_paths=[config.COMFY_DIR])
@@ -695,10 +776,9 @@ def start(
     effective_profile_name = resolved_profile_name = base.name
     records = _load_records()
 
-    if only_3d and any((fast_models, quality_models, edit_models, quality_model, loras)):
+    if only_3d and any((fast_models, quality_models, edit_models, quality_model)):
         raise ValueError(
-            "only_3d=True cannot be combined with fast_models, quality_models, edit_models "
-            "or loras."
+            "only_3d=True cannot be combined with fast_models, quality_models or edit_models."
         )
 
     lists = _model_lists(fast_models, quality_models, edit_models, quality_model, models_3d)
@@ -714,7 +794,7 @@ def start(
             )
 
     old, request, target, resolved = _target(
-        catalog, base, lists, records, vram, detection=detection
+        catalog, base, lists, records, vram, detection=detection, texture_3d=texture_3d
     )
     resolved_profile_name = resolved.name
     effective_profile_name = "3d" if only_3d else profile
@@ -733,19 +813,40 @@ def start(
                 "generation will be slower or may fail."
             )
 
+    if (
+        target.texture_3d
+        and catalog.texture_3d is not None
+        and vram
+        and vram < catalog.texture_3d.min_vram_mib
+    ):
+        warnings.append(
+            f"{catalog.texture_3d.title} {catalog.texture_3d.precision} needs at least "
+            f"{catalog.texture_3d.min_vram_mib} MiB of GPU memory to run without moving "
+            f"weights to RAM and this machine has {vram} MiB. It can be installed, but "
+            "texturing will be slower or may fail."
+        )
+
     if old is not None:
         change = selection.plan_set_change(
             catalog, records, models.resolve_dir(records, config.COMFY_DIR), old, target, resolved,
             legacy=selection.is_legacy(catalog, records, models.resolve_dir(records, config.COMFY_DIR))
             and request.asks("high"),
         )
-        replaces = [
-            f"{catalog.catalog[pick.model].title} {pick.precision} is removed"
-            for _, pick in change.removed
-        ] + [
-            f"{catalog.catalog[name].title} changes from {before} to {after}"
-            for _, name, before, after in change.switched
-        ]
+        replaces = (
+            [
+                f"{catalog.catalog[pick.model].title} {pick.precision} is removed"
+                for _, pick in change.removed
+            ]
+            + (
+                [f"{catalog.texture_3d.title} {catalog.texture_3d.precision} is removed"]
+                if change.texture_3d_removed and catalog.texture_3d is not None
+                else []
+            )
+            + [
+                f"{catalog.catalog[name].title} changes from {before} to {after}"
+                for _, name, before, after in change.switched
+            ]
+        )
 
     folder_warnings = []
 
@@ -773,6 +874,12 @@ def start(
                 "An installation is already running. Follow it with setup_status."
             )
 
+        tex_arg = "" if texture_3d is None else ("1" if texture_3d else "0")
+        models_3d_arg = (
+            "none"
+            if "3d" in lists and not lists["3d"]
+            else ",".join(lists.get("3d", ()))
+        )
         arguments = [
             effective_profile_name,
             existing_comfyui,
@@ -781,8 +888,9 @@ def start(
             ",".join(lora_names or ()),
             ",".join(lists.get("fast", ())),
             ",".join(lists.get("edit", ())),
-            ",".join(lists.get("3d", ())),
+            models_3d_arg,
             "1" if only_3d else "",
+            tex_arg,
         ]
 
         # Trailing empty values are left out: the process reads them back as empty.
@@ -796,6 +904,7 @@ def start(
             quality_model=default_high.model if default_high else "",
             models={cap: [str(pick) for pick in target.of(cap)] for cap in manifest.CAPABILITIES if target.of(cap)},
             defaults={cap: target.default(cap).model for cap in manifest.CAPABILITIES if target.of(cap)},
+            texture_3d=target.texture_3d,
             vram_mib=vram,
             error=None,
             pid=process.pid,
@@ -817,6 +926,7 @@ def start(
         "defaults": {
             cap: target.default(cap).model for cap in manifest.CAPABILITIES if target.of(cap)
         },
+        "texture_3d": target.texture_3d,
         "pid": process.pid,
         "next_step": "Follow it with setup_status. It continues if you disconnect.",
     }
@@ -861,6 +971,7 @@ def _args(
     edit_models="",
     models_3d="",
     only_3d="",
+    texture_3d="",
 ):
     from imagehearth_mcp.cli import _build_parser
 
@@ -880,6 +991,12 @@ def _args(
         if value:
             argv += [flag, value]
             given = True
+
+    if texture_3d == "1":
+        argv.append("--3d-texture")
+    elif texture_3d == "0":
+        argv.append("--no-3d-texture")
+        given = True
 
     if given:
         # The user chose them (and, if they replace others, confirmed that) through the agent.
@@ -913,7 +1030,8 @@ def main(argv):
         edit_models,
         models_3d,
         only_3d,
-    ) = ([*argv, "", "", "", "", "", "", "", "", ""])[:9]
+        texture_3d,
+    ) = ([*argv, "", "", "", "", "", "", "", "", "", ""])[:10]
 
     try:
         code = run(
@@ -927,6 +1045,7 @@ def main(argv):
                 edit_models,
                 models_3d,
                 only_3d,
+                texture_3d,
             )
         )
     except (ProvisionError, ConfigError) as error:

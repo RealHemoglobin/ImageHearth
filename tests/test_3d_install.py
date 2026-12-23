@@ -189,10 +189,11 @@ def test_interactive_3d_step_multi_select_precision_default_and_back(
 ):
     # Catalog 3d order on CUDA: 1.triposr, 2.sf3d, 3.triposg, 4.hi3dgen, 5.trellis-2, 6.pixal3d.
     # Folder (1), mark sf3d (DOWN + space) and trellis-2 (DOWN*3 + space + Enter),
-    # trellis-2 precision int8 (2), default 3D model trellis-2 (2), back from review (0)
-    # to default, pick sf3d (1), accept review (1).
+    # trellis-2 precision int8 (2), default 3D model trellis-2 (2), skip 3D texturing (1),
+    # back from review (0) to 3D texturing, back (0) to default, pick sf3d (1),
+    # skip 3D texturing (1), accept review (1).
     pick_3d = DOWN + " " + DOWN * 3 + " " + "\r"
-    press(monkeypatch, "1" + pick_3d + "2" + "2" + "0" + "1" + "1")
+    press(monkeypatch, "1" + pick_3d + "2" + "2" + "1" + "0" + "0" + "1" + "1" + "1")
 
     assert (
         setup_command.run(
@@ -222,8 +223,9 @@ def test_interactive_only_3d_premarks_recommended_and_requires_one(
 ):
     # On 24 GB CUDA, trellis-2 (5th option) is pre-marked!
     # Unmark trellis-2 (DOWN*4 + space + Enter) -> told "Choose at least one model."
-    # Then press Enter (re-seeded with recommended trellis-2), Enter for bf16, 1 to accept.
-    press(monkeypatch, "1" + DOWN * 4 + " \r" + "\r" + "\r" + "1")
+    # Then press Enter (re-seeded with recommended trellis-2), Enter for bf16,
+    # Enter to skip 3D texturing, 1 to accept.
+    press(monkeypatch, "1" + DOWN * 4 + " \r" + "\r" + "\r" + "\r" + "1")
 
     assert (
         setup_command.run(

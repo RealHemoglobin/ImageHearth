@@ -185,25 +185,28 @@ The result has one line per item, in the order you gave:
 - If the engine stops or the request is cancelled, the items not run say `ERROR: not attempted` or `ERROR: cancelled`; the finished ones are kept.
 - Tell the user every path.
 
-## 3D generation tool: create_3d
+## 3D generation & texturing tool: create_3d
 
-Use `create_3d` whenever the user wants a 3D model, mesh or asset (`.glb`, `.obj` or `.fbx`). Each call produces **one** 3D asset and uses the same background job mechanism (`RUNNING:` -> `get_image_job`, `cancel_image_job`) as `create_image`.
+Use `create_3d` whenever the user wants a 3D model, mesh or textured 3D asset (`.glb`, `.obj` or `.fbx`). Each call produces **one** 3D asset and uses the same background job mechanism (`RUNNING:` -> `get_image_job`, `cancel_image_job`) as `create_image`.
 
 Parameters:
 
-- `prompt` (string, optional): Text description for concatenated text-to-3D (`quality` 2D -> intermediate ComfyUI VRAM release -> 3D in a single GPU session). Leave empty when passing `image_paths`.
-- `image_paths` (array of strings, optional): Direct image-to-3D from one image, or multiple views (up to `max_references`, e.g. 4 in `trellis-2`) of the **same** object. Works even on `--only-3d` installations without 2D models. Automatic BiRefNet background removal runs when an input image has no clean alpha channel.
-- `model` (string, optional): Installed `3d` model from `list_workflows` (`trellis-2`, `pixal3d`, `sf3d`, `triposg`, `triposr`, `hi3dgen`). Empty uses the default `3d` model.
-- `format` (string, optional): `"glb"` (default, best for PBR), `"obj"` (writes `.obj` + `.mtl` + PNG maps when textured) or `"fbx"` (binary FBX 7.4).
-- `quality_model` (string, optional): Installed `high` 2D model for the 2D reference step of text-to-3D (empty uses the default `high` model).
-- `loras` (array, optional): Style LoRAs for the 2D reference step of text-to-3D, only when the resolved `quality_model` is `"sdxl"` (e.g. `loras=["3d-render"]` or `["clay-animation"]`).
-- `negative_prompt` (string, optional): Elements to avoid in the 2D reference step of text-to-3D.
+- `prompt` (string, optional): Text description for concatenated text-to-3D (`quality` 2D -> intermediate ComfyUI VRAM release -> 3D, plus optional MV-Adapter texturing in a single GPU session), OR text material/style guide when `texture=True` or `mesh_path` is provided.
+- `image_paths` (array of strings, optional): Direct image-to-3D from one image, or multiple views (up to `max_references`, e.g. 4 in `trellis-2`) of the **same** object; or a single style/reference image (`len(image_paths) == 1`) when texturing an existing `mesh_path`. Automatic BiRefNet background removal runs when an input image has no clean alpha channel.
+- `model` (string, optional): Installed `3d` model from `list_workflows` (`trellis-2`, `pixal3d`, `sf3d`, `triposg`, `triposr`, `hi3dgen`). Empty uses the default `3d` model. Omit when passing `mesh_path`.
+- `format` (string, optional): `"glb"` (default, best for PBR/textures), `"obj"` (writes `.obj` + `.mtl` + PNG maps when textured) or `"fbx"` (binary FBX 7.4).
+- `quality_model` (string, optional): Installed `high` 2D model for the 2D reference step of text-to-3D (empty uses the default `high` model; omit with `image_paths` or `mesh_path`).
+- `loras` (array, optional): Up to 3 installed SDXL 1.0 style LoRAs (e.g. `loras=["pixel-art"]` or `[{"name": "watercolor", "weight": 0.7}]`). Valid whenever `texture=True`, whenever `mesh_path` is provided, or in text-to-3D when `quality_model` resolves to `"sdxl"`.
+- `negative_prompt` (string, optional): Elements to avoid in the 2D reference step and/or the MV-Adapter 3D texturing stage.
+- `texture` (boolean, optional): Default `false`. Set `true` when generating a new 3D model to paint high-resolution coherent multiview UV textures (`1024x1024` on `<14 GB` VRAM, `2048x2048` on `>=14 GB` VRAM) with SDXL 1.0 + MV-Adapter after geometry generation — essential to texture `triposg` and `hi3dgen` (`geometry_only`) or retexture `sf3d` / `triposr` in a specific SDXL/LoRA style.
+- `mesh_path` (string, optional): Local path to an existing `.glb`, `.obj` or `.fbx` file to texture or retexture into a brand-new asset in `~/Pictures/ImageHearth/` without modifying the original file. Automatically unwraps UVs if missing or invalid; uses `mvadapter_i2mv_sdxl` when 1 reference image is given in `image_paths`, or `mvadapter_t2mv_sdxl` directly when only `prompt` is given (requiring no `quality` 2D model).
 
-Choosing a 3D model & handling outputs:
+Choosing a 3D model, texturing & handling outputs:
 
-1. Check `list_workflows` if you need to see which `3d` models are installed, their `output_type` (`"pbr"`, `"basic_texture"`, `"geometry_only"`), `multiview` support and `commercial_use` / `license_notice`.
-2. **Respect license restrictions:** `pixal3d` is strictly **non-commercial / research only** (`commercial_use: false`) — never choose it for commercial assets unless explicitly requested, and always relay its `license_notice` / `WARNING:` to the user. `sf3d` uses the Stability AI Community License (free under USD 1M annual revenue).
-3. Direct flow returns the `.glb`/`.obj`/`.fbx` path on line 1. Text-to-3D returns the 3D path on line 1 and `REFERENCE_IMAGE: /path/to/reference.png` on line 2 (both saved in `~/Pictures/ImageHearth/`). Always report both paths to the user.
+1. Check `list_workflows` if you need to see which `3d` models are installed, whether `3d_texture` (`mv-adapter`) is installed, its `loras` list, and `commercial_use` / `license_notice`.
+2. When the user wants a textured mesh from `triposg` or `hi3dgen` (which output clean untextured geometry by default), or wants an SDXL LoRA style painted onto a 3D asset, pass `texture=True` (if `3d_texture` is installed; otherwise `create_3d` explains `imagehearth-mcp setup --3d-texture`).
+3. **Respect license restrictions:** `pixal3d` is strictly **non-commercial / research only** (`commercial_use: false`) — never choose it for commercial assets unless explicitly requested, and always relay its `license_notice` / `WARNING:` to the user. `sf3d` uses the Stability AI Community License (free under USD 1M annual revenue). `mv-adapter` + SDXL 1.0 (`Apache-2.0 + CreativeML Open RAIL++-M`) permits commercial use.
+4. Direct and `mesh_path` flows return the `.glb`/`.obj`/`.fbx` path on line 1. Text-to-3D returns the 3D path on line 1 and `REFERENCE_IMAGE: /path/to/reference.png` on line 2 (both saved in `~/Pictures/ImageHearth/`). Always report every returned path to the user.
 
 ## Other tools
 

@@ -493,6 +493,11 @@ def swap_models(real, replacements):
             name: dataclasses.replace(model, options=options(model.options))
             for name, model in real.catalog.items()
         },
+        texture_3d=(
+            dataclasses.replace(real.texture_3d, models=pick(real.texture_3d.models))
+            if real.texture_3d is not None
+            else None
+        ),
     )
 
 

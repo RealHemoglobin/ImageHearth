@@ -171,6 +171,9 @@ class PackageData(unittest.TestCase):
                 "hi3dgen.json",
                 "trellis_2.json",
                 "pixal3d.json",
+                # Phase 18.
+                "mvadapter_t2mv_sdxl.json",
+                "mvadapter_i2mv_sdxl.json",
             },
         )
 

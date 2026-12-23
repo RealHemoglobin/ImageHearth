@@ -76,7 +76,6 @@ def choose_profile(args, detection, catalog, interactive, default=None, back_lab
                 ("--quality-models", "quality_models"),
                 ("--quality-model", "quality_model"),
                 ("--edit-models", "edit_models"),
-                ("--loras", "loras"),
             )
             if getattr(args, attr, None)
         ]
@@ -86,7 +85,12 @@ def choose_profile(args, detection, catalog, interactive, default=None, back_lab
                 f"--only-3d cannot be combined with {', '.join(forbidden)}."
             )
 
-        if not catalog.models_with("3d", detection=detection):
+        has_3d = bool(catalog.models_with("3d", detection=detection))
+        has_tex = bool(
+            getattr(args, "texture_3d", None) and catalog.is_texture_3d_compatible(detection)
+        )
+
+        if not has_3d and not has_tex:
             raise ProvisionError(
                 "No 3D models in the catalog are compatible with this system."
             )
@@ -201,6 +205,12 @@ def _with_variant(catalog, capability, texts, variant):
     return found
 
 
+def asked_texture_3d(args):
+    """True for `--3d-texture`, False for `--no-3d-texture`, or None when omitted."""
+    value = getattr(args, "texture_3d", None)
+    return value if isinstance(value, bool) else None
+
+
 def requested_models(args, catalog, profile, vram, installed=None, detection=None):
     """The models the arguments ask for, as a selection.Request. Errors come before any question.
 
@@ -209,6 +219,15 @@ def requested_models(args, catalog, profile, vram, installed=None, detection=Non
     """
     picks, defaults = {}, {}
     variant = getattr(args, "variant", None)
+    tex_3d = asked_texture_3d(args)
+
+    if tex_3d is True:
+        catalog.require_texture_3d(detection=detection)
+        effective_tex = True
+    elif tex_3d is False:
+        effective_tex = False
+    else:
+        effective_tex = installed.texture_3d if installed else False
 
     for capability in manifest.CAPABILITIES:
         texts = asked_models(args, capability)
@@ -217,7 +236,11 @@ def requested_models(args, catalog, profile, vram, installed=None, detection=Non
             continue
 
         if texts == ():
-            if capability in profile.capabilities:
+            if capability in profile.capabilities and not (
+                profile.name == manifest.ONLY_3D_PROFILE.name
+                and capability == "3d"
+                and effective_tex
+            ):
                 raise ProvisionError(
                     f"The {profile.name} profile needs at least one {capability} model."
                 )
@@ -255,7 +278,7 @@ def requested_models(args, catalog, profile, vram, installed=None, detection=Non
         picks[capability] = tuple(chosen)
         defaults[capability] = chosen[0].model
 
-    return selection.Request(picks, defaults)
+    return selection.Request(picks, defaults, texture_3d=tex_3d)
 
 
 def format_seconds(measure):
@@ -469,6 +492,48 @@ def choose_loras(catalog, installed, default=None, back_label="Back"):
     return answer if answer is menu.BACK else tuple(answer)
 
 
+def choose_texture_3d(
+    catalog,
+    net_bytes: int,
+    reuses_sdxl: bool,
+    installed_active: bool,
+    default: bool | None = None,
+    back_label: str = "Back",
+):
+    """Enable or skip the 3D texturing module (SDXL 1.0 + MV-Adapter). `menu.BACK` goes back."""
+    mod = catalog.texture_3d
+    note = "reuses SDXL 1.0" if reuses_sdxl else "includes shared SDXL 1.0"
+    size_label = (
+        f"already downloaded ({note})"
+        if net_bytes <= 0
+        else f"+{format_size(net_bytes)} to download ({note})"
+    )
+    lic_names = ", ".join(
+        dict.fromkeys(catalog.licenses[k].name for k in (mod.license, *(w.license for w in catalog.texture_3d_weights())))
+    )
+    no_label = (
+        "Disable 3D texturing (remove MV-Adapter weights)"
+        if installed_active
+        else "No — skip 3D texturing"
+    )
+    yes_label = f"Yes — {mod.title} ({size_label})"
+    detail = (
+        "Paints untextured TripoSG / Hi3DGen meshes, retextures SF3D / TripoSR, or textures "
+        f"existing .glb/.obj/.fbx files with text, image and SDXL LoRAs ({lic_names}, commercial use)."
+    )
+    chosen_default = bool(installed_active if default is None else default)
+    options = [
+        menu.Option(False, no_label),
+        menu.Option(True, yes_label, detail),
+    ]
+    return menu.choose(
+        "3D mesh texturing with SDXL 1.0 + MV-Adapter (optional):",
+        options,
+        default=chosen_default,
+        back_label=back_label,
+    )
+
+
 def choose_mode(args, detection, records, interactive, default=None, back_label="Back"):
     """Devuelve (modo, carpeta, puerto por defecto)."""
     default_dir = config.DATA_DIR / "comfyui"
@@ -674,7 +739,10 @@ def require_experimental(args, detection):
 
 def install_nodes(args, profile, comfy_dir, records, mode, interactive, torch=None):
     """Los nodos que necesita el perfil. En un ComfyUI ajeno hace falta permiso."""
+    changed = False
+
     for node in profile.nodes:
+        was_current = comfyui.custom_node_is_current(node, comfy_dir)
         allowed = mode == MANAGED or args.install_node
 
         if not allowed and interactive:
@@ -687,6 +755,11 @@ def install_nodes(args, profile, comfy_dir, records, mode, interactive, torch=No
                 f"The {profile.name} profile needs {node.folder}, which was not "
                 "installed. Add --install-node to allow it."
             )
+
+        if not was_current:
+            changed = True
+
+    return changed
 
 
 def install_attached(args, comfy_dir, records, interactive):
@@ -777,6 +850,8 @@ class Answers:
     picks_for: str | None = None
     # LoRAs chosen in the step; None until asked.
     loras: tuple | None = None
+    # 3D texturing chosen in the step; None until asked.
+    texture_3d: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -1131,7 +1206,16 @@ class _Run:
                 continue
 
             if not names:
-                if capability in manifest.OPTIONAL_CAPABILITIES and capability not in base.capabilities:
+                if (
+                    capability in manifest.OPTIONAL_CAPABILITIES
+                    and (
+                        capability not in base.capabilities
+                        or (
+                            base.name == manifest.ONLY_3D_PROFILE.name
+                            and (asked_texture_3d(self.args) is True or answers.texture_3d is True)
+                        )
+                    )
+                ):
                     picks[capability] = ()
 
                 continue
@@ -1148,7 +1232,8 @@ class _Run:
             stated = answers.defaults.get(capability)
             defaults[capability] = stated if stated in names else chosen[0].model
 
-        return selection.Request(picks, defaults)
+        tex_3d = found.texture_3d if found.texture_3d is not None else answers.texture_3d
+        return selection.Request(picks, defaults, texture_3d=tex_3d)
 
     def default_precision(self, capability, name, installed):
         """The precision a model has: the installed one, else the one recommended for this GPU."""
@@ -1200,11 +1285,8 @@ class _Run:
         )
         return target, profile, change
 
-    def asks_loras(self, answers):
-        """The LoRAs step: interactive, SDXL 1.0 among the quality models, no `--loras`."""
-        if not self.interactive or self.lora_arg is not None or not self.catalog.loras:
-            return False
-
+    def _sdxl_in_high(self, answers):
+        """Whether `high` resolves to SDXL 1.0 (so LoRAs are asked right after `high`)."""
         base = answers.base
 
         if base is None:
@@ -1222,6 +1304,126 @@ class _Run:
         names = self.picked(answers, "high")
         return True if names is None else "sdxl" in names
 
+    def asks_texture_3d(self, answers):
+        """Whether the interactive 3D texturing step is shown after 3D models."""
+        if (
+            not self.interactive
+            or asked_texture_3d(self.args) is not None
+            or not self.catalog.is_texture_3d_compatible(self.detection)
+        ):
+            return False
+
+        base = answers.base
+
+        if base is not None and base.fixed:
+            return False
+
+        if base is not None and base.name == manifest.ONLY_3D_PROFILE.name:
+            return True
+
+        asked_3d = asked_models(self.args, "3d")
+
+        if asked_3d is not None:
+            return bool(asked_3d)
+
+        picked_3d = self.picked(answers, "3d")
+
+        if picked_3d is not None:
+            if picked_3d:
+                return True
+
+            installed = self.installed(answers.mode[1]) if answers.mode else None
+            return bool(installed and installed.texture_3d)
+
+        installed = self.installed(answers.mode[1]) if answers.mode else None
+        return bool(installed and (installed.of("3d") or installed.texture_3d))
+
+    def _texture_3d_active_for_loras(self, answers):
+        """Whether 3D texturing is enabled so LoRAs can be chosen even without `high=sdxl`."""
+        explicit = asked_texture_3d(self.args)
+
+        if explicit is not None:
+            return explicit
+
+        if answers.texture_3d is not None:
+            return bool(answers.texture_3d)
+
+        installed = self.installed(answers.mode[1]) if answers.mode else None
+        return bool(installed and installed.texture_3d and not self.asks_texture_3d(answers))
+
+    def asks_loras_after_high(self, answers):
+        """The LoRAs step right after `high`, when SDXL 1.0 is among the quality models."""
+        if not self.interactive or self.lora_arg is not None or not self.catalog.loras:
+            return False
+
+        return self._sdxl_in_high(answers)
+
+    def asks_loras_after_texture(self, answers):
+        """The LoRAs step right after 3D texturing, when SDXL 1.0 isn't already in `high`."""
+        if not self.interactive or self.lora_arg is not None or not self.catalog.loras:
+            return False
+
+        if self._sdxl_in_high(answers):
+            return False
+
+        return self._texture_3d_active_for_loras(answers)
+
+    def texture_3d_net_cost(self, answers):
+        """(net_bytes_to_download, reuses_sdxl) for enabling 3D texturing at this step."""
+        without_ans = Answers(
+            mode=answers.mode,
+            base=answers.base,
+            picks=dict(answers.picks),
+            precisions=dict(answers.precisions),
+            defaults=dict(answers.defaults),
+            picks_for=answers.picks_for,
+            loras=answers.loras,
+            texture_3d=False,
+        )
+        with_ans = Answers(
+            mode=answers.mode,
+            base=answers.base,
+            picks=dict(answers.picks),
+            precisions=dict(answers.precisions),
+            defaults=dict(answers.defaults),
+            picks_for=answers.picks_for,
+            loras=answers.loras,
+            texture_3d=True,
+        )
+        models_dir = self.models_dir(answers.mode[1])
+        extra = models.extra_search_paths(config.COMFY_DIR)
+
+        try:
+            target_no, prof_no, _ = self.resolve_models(without_ans)
+            pending_no = sum(
+                item.model.bytes
+                for item in models.inspect(prof_no.models, models_dir, extra)
+                if item.state != models.PRESENT
+            )
+            sdxl_in_plan = any(m.name == "sdxl_base" for m in prof_no.models)
+        except ProvisionError:
+            target_no = None
+            pending_no = 0
+            sdxl_in_plan = False
+
+        sdxl_on_disk = any(
+            item.state == models.PRESENT
+            for item in models.inspect([self.catalog.models["sdxl_base"]], models_dir, extra)
+        )
+        reuses_sdxl = bool(
+            sdxl_in_plan
+            or sdxl_on_disk
+            or (target_no is not None and target_no.pick("high", "sdxl") is not None and not self.legacy(answers.mode[1]))
+        )
+
+        _, prof_yes, _ = self.resolve_models(with_ans)
+        pending_yes = sum(
+            item.model.bytes
+            for item in models.inspect(prof_yes.models, models_dir, extra)
+            if item.state != models.PRESENT
+        )
+        return max(0, pending_yes - pending_no), reuses_sdxl
+
     def installed_loras(self, models_dir):
         """Catalog LoRAs whose file is there, and by name."""
         return {
@@ -1232,8 +1434,9 @@ class _Run:
 
     def lora_plan(self, answers, target, models_dir):
         """What `--loras` or the step ask for, or None if the LoRAs are left alone."""
-        sdxl = target.pick("high", "sdxl") is not None and not self.legacy(answers.mode[1])
-        # An answer to the step is dropped if SDXL 1.0 was left out afterwards.
+        legacy_high = self.legacy(answers.mode[1]) and not target.texture_3d
+        sdxl = target.supports_sdxl_loras(legacy_quality=legacy_high)
+        # An answer to the step is dropped if SDXL 1.0 and 3D texturing were left out afterwards.
         names = self.lora_arg if self.lora_arg is not None else (answers.loras if sdxl else None)
 
         if names is None:
@@ -1241,8 +1444,9 @@ class _Run:
 
         if not sdxl:
             raise ProvisionError(
-                "LoRAs only work with the SDXL 1.0 quality model: add sdxl to "
-                "--quality-models (with a quality or full profile). Nothing was changed."
+                "LoRAs only work with the SDXL 1.0 model: add sdxl to "
+                "--quality-models (with a quality or full profile) or enable --3d-texture. "
+                "Nothing was changed."
             )
 
         extra = models.extra_search_paths(config.COMFY_DIR)
@@ -1289,11 +1493,17 @@ class _Run:
             if capability not in manifest.OPTIONAL_CAPABILITIES:
                 _append_capability_steps(capability)
 
-        if self.asks_loras(answers):
+        if self.asks_loras_after_high(answers):
             found.append("loras")
 
         for capability in manifest.OPTIONAL_CAPABILITIES:
             _append_capability_steps(capability)
+
+        if self.asks_texture_3d(answers):
+            found.append("texture_3d")
+
+        if self.asks_loras_after_texture(answers):
+            found.append("loras")
 
         if self.asks_review(answers):
             found.append("review")
@@ -1373,9 +1583,8 @@ def _ask_step(run, answers, name, back_label):
         capability = name[1]
         installed = run.installed(answers.mode[1])
         have = [pick.model for pick in installed.of(capability)] if installed else []
-        optional = (
-            capability in manifest.OPTIONAL_CAPABILITIES
-            and base.name != manifest.ONLY_3D_PROFILE.name
+        optional = capability in manifest.OPTIONAL_CAPABILITIES and (
+            base.name != manifest.ONLY_3D_PROFILE.name or asked_texture_3d(args) is True
         )
         result = choose_models(
             run.catalog,
@@ -1397,6 +1606,9 @@ def _ask_step(run, answers, name, back_label):
 
             if answers.defaults.get(capability) not in result:
                 answers.defaults.pop(capability, None)
+
+            if capability == "3d" and not result and not run.asks_texture_3d(answers):
+                answers.texture_3d = None
 
         return result
 
@@ -1426,6 +1638,27 @@ def _ask_step(run, answers, name, back_label):
 
         if result is not menu.BACK:
             answers.defaults[capability] = result
+
+        return result
+
+    if name == "texture_3d":
+        installed = run.installed(answers.mode[1])
+        installed_active = bool(installed and installed.texture_3d)
+        net_bytes, reuses_sdxl = run.texture_3d_net_cost(answers)
+        result = choose_texture_3d(
+            run.catalog,
+            net_bytes,
+            reuses_sdxl,
+            installed_active,
+            default=answers.texture_3d,
+            back_label=back_label,
+        )
+
+        if result is not menu.BACK:
+            answers.texture_3d = bool(result)
+
+            if not answers.texture_3d and not run._sdxl_in_high(answers):
+                answers.loras = None
 
         return result
 
@@ -1514,6 +1747,19 @@ def _fit_notes(run, plan):
                 f"to run without moving weights to RAM and this machine has {run.vram} MiB: "
                 "it can be installed, but generation will be slower or may fail."
             )
+
+    if (
+        plan.models.texture_3d
+        and run.catalog.texture_3d is not None
+        and run.vram
+        and run.vram < run.catalog.texture_3d.min_vram_mib
+    ):
+        tex = run.catalog.texture_3d
+        notes.append(
+            f"{tex.title} {tex.precision} needs {tex.min_vram_mib} MiB of GPU memory "
+            f"to run without moving weights to RAM and this machine has {run.vram} MiB: "
+            "it can be installed, but texturing will be slower or may fail."
+        )
 
     return notes
 
@@ -1647,7 +1893,7 @@ def _setup(args):
     else:
         install_attached(args, comfy_dir, records, interactive)
 
-    install_nodes(args, profile, comfy_dir, records, mode, interactive, torch=torch)
+    nodes_added = install_nodes(args, profile, comfy_dir, records, mode, interactive, torch=torch)
 
     if args.models_dir:
         block = comfyui.write_extra_model_paths(comfy_dir, models_dir, records)
@@ -1681,7 +1927,7 @@ def _setup(args):
         for failure in quality.delete_items(change.delete, records):
             print(f"WARNING: could not delete {failure}")
 
-    if change.changes_models or change.delete:
+    if change.changes_models or change.delete or nodes_added:
         quality.restart_comfyui()
 
     if args.skip_smoke_test:

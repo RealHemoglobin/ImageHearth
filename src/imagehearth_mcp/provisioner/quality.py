@@ -60,7 +60,10 @@ def resolve_installed(catalog, records, models_dir, vram_mib=0):
 
     model_set = selection.installed_set(catalog, records, models_dir)
 
-    if model_set and all(model_set.of(cap) for cap in base.capabilities):
+    if model_set and all(
+        model_set.of(cap) or (base.name == "3d" and cap == "3d" and model_set.texture_3d)
+        for cap in base.capabilities
+    ):
         profile = catalog.build_set(selection.profile_for(catalog, base, model_set), model_set)
 
         if selection.is_legacy(catalog, records, models_dir):

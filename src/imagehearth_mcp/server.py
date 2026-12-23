@@ -23,7 +23,7 @@ prompt, e.g. prompt=["a fox", "an owl"]. Never call it once per image: the singl
 call returns when all are done and is much faster. For one image, pass a string. To \
 edit, pass the existing files in image_paths.
 
-create_3d is the dedicated 3D model tool (one 3D asset per call, in glb, obj or fbx):
+create_3d is the dedicated 3D model and 3D texturing tool (one 3D asset per call, in glb, obj or fbx):
 - Direct image-to-3D: pass image_paths=["/path/object.png"] (or multiple views of \
 the SAME object for multiview models like trellis-2). Automatic BiRefNet background \
 removal runs when the image has no clean alpha channel.
@@ -32,6 +32,12 @@ renders a clean 3D-framed 2D reference image with a quality model (supporting \
 optional SDXL style LoRAs), frees ComfyUI VRAM, and reconstructs the 3D model in a \
 single GPU session, returning the 3D file path on line 1 and REFERENCE_IMAGE: \
 /path.png on line 2.
+- 3D mesh texturing with SDXL 1.0 + MV-Adapter (when 3d_texture is installed): pass \
+texture=True when generating a new 3D model (essential to paint untextured geometry \
+from triposg or hi3dgen, or to retexture sf3d / triposr with up to 3 SDXL style \
+LoRAs), OR pass mesh_path="/path/existing.glb" (.glb, .obj or .fbx) with prompt \
+and/or a single reference image in image_paths and optional loras=[...] to write a \
+new textured copy without touching the input file.
 
 Don't call ComfyUI directly or unload language models yourself: ImageHearth frees \
 the GPU and gives the memory back when it finishes. If you are a local model, this \
@@ -75,15 +81,17 @@ and license_notice — note Pixal3D is strictly non-commercial / research only).
 invent a model name, and don't combine model with workflow.
 
 Styles: when the user asks for a style (pixel art, anime, clay...), call \
-list_workflows and, if "sdxl" has a matching "loras" entry, pass it in loras=[...] \
-(in create_image with quality="high", or in create_3d text-to-3D with \
-quality_model="sdxl" or SDXL as default). LoRAs only work with SDXL 1.0.
+list_workflows and, if "sdxl" or "mv-adapter" (3d_texture) has a matching "loras" \
+entry, pass it in loras=[...] (in create_image with quality="high" and SDXL 1.0, or \
+in create_3d with texture=True, mesh_path=..., or text-to-3D with SDXL 1.0). LoRAs \
+only work with SDXL 1.0.
 
 Installing: setup_status shows hardware-compatible models (CUDA-only 3D models are \
-only offered on NVIDIA CUDA systems), recommended choices for this GPU, sizes, \
-licenses and license_notice. Before calling setup_start you MUST tell the user the \
-profile (or only_3d=True for 3D only), the models (fast_models, quality_models, \
-edit_models, models_3d), style LoRAs (if SDXL 1.0 is chosen), total download size, \
+only offered on NVIDIA CUDA systems), texture_3d availability and net download cost, \
+recommended choices for this GPU, sizes, licenses and license_notice. Before calling \
+setup_start you MUST tell the user the profile (or only_3d=True for 3D only), the \
+models (fast_models, quality_models, edit_models, models_3d), texture_3d (if \
+enabled), style LoRAs (if SDXL 1.0 or texture_3d is chosen), total download size, \
 licenses, non-commercial notices (especially Pixal3D), GPU fit warnings and \
 install_dir options, and wait for a clear yes. Never accept licenses or choose models \
 on their behalf. Passing a capability's list fixes its set (unlisted installed models \
@@ -313,38 +321,56 @@ async def create_3d(
     quality_model: str = "",
     loras: list[str | dict] | None = None,
     negative_prompt: str = "",
+    texture: bool = False,
+    mesh_path: str = "",
     ctx: Context = None,
 ):
-    """Generate a local 3D model (.glb, .obj or .fbx) from an image, multiview images, or text.
+    """Generate or texture a local 3D model (.glb, .obj or .fbx) from text, image(s) or an existing mesh.
 
     Generates ONE 3D asset per call, running in the background like create_image: if it
     takes longer than the wait window, returns "RUNNING:" with a job id — poll with
     get_image_job(job_id=...) until finished (and cancel with cancel_image_job only if
     asked). All inputs are validated before touching the GPU or unloading local LLMs.
 
-    Two flows:
-    1. Direct image-to-3D (pass image_paths):
+    Flows (all executed in a single GPU session with intermediate ComfyUI VRAM release):
+    1. Direct image-to-3D (pass image_paths, no mesh_path):
        - Single view: image_paths=["/path/to/object.png"] (works on all 6 3D models,
          even on --only-3d installations without 2D models).
        - Multiview: image_paths=["/front.png", "/side.png", ...] representing multiple
          views of the SAME object (supported on multiview models such as trellis-2, up
          to 4 views). Automatic BiRefNet background removal runs whenever an input
          image does not already have a clean alpha channel.
-    2. Text-to-3D (pass prompt without image_paths):
-       - In one GPU session, generates a 3D-framed 2D reference image with an installed
-         high-quality 2D model, releases ComfyUI's cached 2D VRAM, and reconstructs the
-         3D mesh. Saves both files in the output folder.
+       - Add texture=True to paint untextured geometry (triposg, hi3dgen) or retexture
+         a mesh (sf3d, triposr) with SDXL 1.0 + MV-Adapter (i2mv_sdxl) and up to 3
+         SDXL style LoRAs.
+    2. Text-to-3D (pass prompt without image_paths or mesh_path):
+       - Generates a 3D-framed 2D reference image with an installed high-quality 2D
+         model, frees ComfyUI VRAM, reconstructs the 3D mesh, and (when texture=True)
+         frees 3D VRAM and bakes a coherent UV texture with SDXL 1.0 + MV-Adapter.
+    3. Texture an existing 3D mesh (pass mesh_path="/path/to/mesh.glb"):
+       - Accepts an existing .glb, .obj or .fbx file (never modified in place) plus a
+         prompt (uses t2mv_sdxl directly without requiring a 2D quality model), a
+         single style/reference image in image_paths (uses i2mv_sdxl), or both, with
+         up to 3 SDXL style LoRAs. Automatically unwraps UVs if missing or invalid.
 
     model: Installed 3D model name from list_workflows (triposr, sf3d, triposg, hi3dgen,
-      trellis-2, pixal3d). Empty uses the default installed 3D model. Note: pixal3d is
-      strictly non-commercial / research only; sf3d uses Stability AI Community License;
-      trellis-2, sf3d and pixal3d export PBR textures, triposr exports vertex colors, and
-      triposg / hi3dgen export clean untextured geometry.
-    format: "glb" (default, recommended for PBR), "obj" (writes .obj + .mtl + PNG textures
+      trellis-2, pixal3d). Empty uses the default installed 3D model. Omit when passing
+      mesh_path. Note: pixal3d is strictly non-commercial / research only; sf3d uses
+      Stability AI Community License; trellis-2, sf3d and pixal3d export PBR textures,
+      triposr exports vertex colors, and triposg / hi3dgen export untextured geometry
+      unless texture=True is set.
+    format: "glb" (default, recommended), "obj" (writes .obj + .mtl + PNG textures
       when textured) or "fbx" (binary FBX 7.4).
-    quality_model: Installed high-quality 2D model for text-to-3D (empty uses the default).
-    loras: Optional SDXL 1.0 style LoRAs for text-to-3D when quality_model resolves to "sdxl".
-    negative_prompt: Optional elements to avoid in the 2D stage of text-to-3D.
+    quality_model: Installed high-quality 2D model for text-to-3D (empty uses the default;
+      omit with image_paths or mesh_path).
+    loras: Optional SDXL 1.0 style LoRAs (up to 3). Valid when texture=True, when
+      mesh_path is set, or in text-to-3D when quality_model resolves to "sdxl".
+    negative_prompt: Optional elements to avoid in 2D reference generation and/or
+      MV-Adapter 3D texturing.
+    texture: Set True when generating a new 3D model to run the SDXL 1.0 + MV-Adapter
+      multiview UV painting stage afterwards (default False).
+    mesh_path: Path to an existing .glb, .obj or .fbx file to texture into a new output
+      file without modifying the input file.
 
     Returns the absolute path of the .glb/.obj/.fbx file on the first line. On text-to-3D,
     the second line is "REFERENCE_IMAGE: /path/to/reference.png". Any following "WARNING:"
@@ -360,6 +386,8 @@ async def create_3d(
         quality_model=quality_model,
         loras=loras,
         negative_prompt=negative_prompt,
+        texture=texture,
+        mesh_path=mesh_path,
     )
     job = jobs.start(
         route_3d,
@@ -371,6 +399,8 @@ async def create_3d(
         quality_model=quality_model,
         loras=loras,
         negative_prompt=negative_prompt,
+        texture=texture,
+        mesh_path=mesh_path,
     )
     await _wait(ctx, job)
     return await _respond(job, False)
@@ -437,21 +467,25 @@ def list_workflows() -> list:
 
     It is checked on every call, so a later setup shows up without a restart. Each item:
     model (the name to pass in create_image(model=...) or create_3d(model=...)),
-    capability (fast, high, edit or 3d), precision, default (true if used when you don't
-    pass model), license, commercial_use, seconds (measured time on this GPU, when known)
-    and workflow (internal name). 3D items also include output_type ("pbr",
+    capability (fast, high, edit, 3d or 3d_texture), precision, default (true if used when
+    you don't pass model), license, commercial_use, seconds (measured time on this GPU,
+    when known) and workflow (internal name). 3D items also include output_type ("pbr",
     "basic_texture" or "geometry_only"), multiview (bool), max_references (int), formats
     (["glb", "obj", "fbx"]) and, when special terms apply (such as Pixal3D non-commercial
-    or SF3D Community License), license_notice. The SDXL 1.0 item (model "sdxl") also has
-    "loras" for create_image / create_3d(loras=[...]). If nothing is installed the only
-    item has a next_step saying what to do.
+    or SF3D Community License), license_notice. When 3D mesh texturing is installed, a
+    "3d_texture" item ("mv-adapter") reports guides (["text", "image"]), supports_loras,
+    formats and (when "sdxl" is not already in high) installed "loras". The SDXL 1.0 item
+    (model "sdxl") also has "loras" for create_image / create_3d(loras=[...]). If nothing
+    is installed the only item has a next_step saying what to do.
     """
     items = catalog.installed_models()
+    tex_3d = catalog.installed_texture_3d()
 
-    if not items:
+    if not items and tex_3d is None:
         return [{"next_step": catalog.missing_installation()}]
 
     found = []
+    has_high_sdxl = False
 
     for item in items:
         entry = {
@@ -478,8 +512,33 @@ def list_workflows() -> list:
 
         if item.capability == "high" and item.workflow == loras_module.WORKFLOW:
             entry["loras"] = loras_module.describe_installed()
+            has_high_sdxl = True
 
         found.append(entry)
+
+    if tex_3d is not None:
+        tex_entry = {
+            "model": tex_3d.name,
+            "capability": "3d_texture",
+            "precision": tex_3d.precision,
+            "installed": True,
+            "default": True,
+            "workflow": tex_3d.workflows["image"],
+            "workflows": dict(tex_3d.workflows),
+            "guides": list(tex_3d.guides),
+            "supports_loras": tex_3d.supports_loras,
+            "formats": list(tex_3d.formats),
+            "license": tex_3d.license,
+            "commercial_use": tex_3d.commercial_use,
+        }
+
+        if not has_high_sdxl:
+            tex_entry["loras"] = loras_module.describe_installed()
+
+        if tex_3d.seconds is not None:
+            tex_entry["seconds"] = tex_3d.seconds
+
+        found.append(tex_entry)
 
     return found
 
@@ -556,12 +615,14 @@ async def setup_start(
     edit_models: list[str] | None = None,
     models_3d: list[str] | None = None,
     only_3d: bool = False,
+    texture_3d: bool | None = None,
 ) -> dict:
     """Install ComfyUI and models. Downloads many GB: ask the user first.
 
-    Before calling this, tell the user the profile (or only_3d=True), models, size,
-    licenses and any license_notice (such as Pixal3D's non-commercial restriction) shown
-    by setup_status, and wait for their clear yes. Never decide for them.
+    Before calling this, tell the user the profile (or only_3d=True), models, texture_3d
+    (if enabled, including its net download cost from setup_status), size, licenses and
+    any license_notice (such as Pixal3D's non-commercial restriction) shown by
+    setup_status, and wait for their clear yes. Never decide for them.
     profile: A profile from setup_status ("fast", "quality", "full"), or "3d" / "" when
       only_3d=True. Experimental profiles are refused.
     accept_licenses: true only if the user accepted the licenses.
@@ -571,19 +632,24 @@ async def setup_start(
       capability, as names from setup_status "models" with an optional precision
       ("klein-4b", "qwen-image:q4_k_m", "trellis-2:int8"). The first of each list is the
       default. models_3d is optional on any 2D profile (and required or defaulted to the
-      recommended 3D model when only_3d=True); models_3d=["none"] removes installed 3D
-      models. On an existing installation a list fixes the set of that capability:
-      missing models are downloaded and verified first, then unlisted ones are deleted,
-      so include the installed ones the user wants to keep.
-    only_3d: true installs or updates only ComfyUI and 3D models without requiring or
-      downloading 2D models (keeping any previously installed 2D models untouched).
+      recommended 3D model when only_3d=True unless texture_3d=True with models_3d=["none"]);
+      models_3d=["none"] removes installed 3D models. On an existing installation a list
+      fixes the set of that capability: missing models are downloaded and verified first,
+      then unlisted ones are deleted, so include the installed ones the user wants to keep.
+    only_3d: true installs or updates only ComfyUI and 3D models (and optional texture_3d)
+      without requiring or downloading 2D models (keeping any previously installed 2D
+      models untouched).
+    texture_3d: true installs the SDXL 1.0 + MV-Adapter 3D mesh texturing module (sharing
+      sdxl_base if already installed or chosen in quality_models); false removes it (while
+      keeping sdxl_base and LoRAs if sdxl remains in quality_models); None keeps the
+      current state.
     quality_model: One quality model name, from earlier versions. Same as
       quality_models=[name].
     install_dir: Absolute folder where ComfyUI and the models go (ComfyUI ends up in
       install_dir/comfyui), if the user chose one from setup_status's install_folder.
       Empty uses the usual place.
-    loras: Only with sdxl among the quality models: the style LoRAs to install, by name
-      from setup_status (or ["all"]), as the user chose.
+    loras: With sdxl among the quality models OR texture_3d=True: the style LoRAs to
+      install, by name from setup_status (or ["all"]), as the user chose.
     Returns at once, with the models used and any GPU fit or license notice: tell the
     user. The installation continues even if you disconnect; follow it with setup_status.
     """
@@ -602,4 +668,5 @@ async def setup_start(
         edit_models,
         models_3d,
         only_3d,
+        texture_3d,
     )

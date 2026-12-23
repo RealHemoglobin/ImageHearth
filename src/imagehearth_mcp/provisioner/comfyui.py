@@ -305,9 +305,11 @@ def install_custom_node(
             records.save()
 
     extra_index = ()
+    pinned_torch = ()
 
     if getattr(pin, "use_torch_index", False) and torch is not None and torch.index:
         extra_index = ("--extra-index-url", torch.index, "--index-strategy", "unsafe-best-match")
+        pinned_torch = tuple(torch.packages)
 
     _run_uv(
         [
@@ -319,6 +321,7 @@ def install_custom_node(
             "--python",
             str(python),
             *extra_index,
+            *pinned_torch,
             *pin.packages,
         ],
         run,

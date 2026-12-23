@@ -366,6 +366,10 @@ def test_every_workflow_has_its_models(catalog):
                 if path.stem in option.workflows.values()
                 for slot in option.loaders
             }
+
+            if catalog.texture_3d and path.stem in catalog.texture_3d.workflows.values():
+                slots_for_workflow |= set(catalog.texture_3d.loaders)
+
             assert slots_for_workflow, path
             raw = json.dumps(workflow)
             assert any(f"%{slot.upper()}%" in raw for slot in slots_for_workflow), path
@@ -396,6 +400,7 @@ def test_profiles_are_cumulative(catalog):
         for weight in catalog.expand(option.models)
         if weight.name not in {"t5xxl", "flux_vae"}
     }
+    unused |= {weight.name for weight in catalog.texture_3d_adapter_weights()}
     assert {m.name for m in full.models} == set(catalog.models) - unused
 
 

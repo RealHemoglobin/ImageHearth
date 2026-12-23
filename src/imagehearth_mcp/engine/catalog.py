@@ -237,6 +237,10 @@ def minimum_vram_mib(workflow):
 
     system = current_system()
     catalog = manifest.load()
+
+    if catalog.texture_3d is not None and workflow in catalog.texture_3d.workflows.values():
+        return catalog.texture_3d.min_vram_mib
+
     required = set(catalog.models_for(workflow))
     fits = [
         profile.min_vram_mib
@@ -259,6 +263,10 @@ def required_vram_mib(workflow):
     from imagehearth_mcp.provisioner import manifest
 
     catalog = manifest.load()
+
+    if catalog.texture_3d is not None and workflow in catalog.texture_3d.workflows.values():
+        return catalog.texture_3d.min_vram_mib
+
     profile = catalog.minimum_profile(workflow, current_system())
 
     if profile:
@@ -278,7 +286,7 @@ def missing_installation():
             "`imagehearth-mcp setup`, or call setup_status to install it from here."
         )
 
-    if not any(entry.installed for entry in entries().values()):
+    if not any(entry.installed for entry in entries().values()) and installed_texture_3d() is None:
         return (
             "No image models are installed. Run `imagehearth-mcp setup --profile fast`, "
             "or call setup_status to install them from here."
@@ -544,3 +552,96 @@ def multiview_3d_models():
         for model in manifest.load().catalog.values()
         if "3d" in model.capabilities and model.multiview
     ]
+
+
+@dataclass(frozen=True)
+class InstalledTexture3D:
+    """The installed 3D texturing module (MV-Adapter + shared SDXL 1.0)."""
+
+    name: str
+    title: str
+    precision: str
+    license: str
+    commercial_use: bool
+    workflows: dict
+    loaders: dict
+    formats: tuple[str, ...]
+    guides: tuple[str, ...]
+    supports_loras: bool
+    requires_cuda: bool
+    seconds: float | None = None
+    birefnet_filename: str = ""
+
+    def workflow(self, guide: str) -> str:
+        return self.workflows[guide]
+
+
+def installed_texture_3d(total_vram_mib=None) -> InstalledTexture3D | None:
+    """Return `InstalledTexture3D` when all MV-Adapter + SDXL 1.0 weights are on disk, else None."""
+    from imagehearth_mcp.provisioner import manifest, models
+
+    loaded = manifest.load()
+    mod = loaded.texture_3d
+
+    if mod is None:
+        return None
+
+    for wf in mod.workflows.values():
+        if not (config.WORKFLOWS_DIR / f"{wf}.json").is_file():
+            return None
+
+    folder = models_dir()
+    extra_paths = models.extra_search_paths(config.COMFY_DIR)
+    weights = loaded.texture_3d_weights()
+
+    if not all(
+        item.state == models.PRESENT for item in models.inspect(weights, folder, extra_paths)
+    ):
+        return None
+
+    total = total_vram_mib if total_vram_mib is not None else gpu.total_mib()
+    tier = manifest.tier_of(total or 0)
+    measure = mod.measure(tier)
+    lic_keys = []
+
+    for key in (mod.license, *(w.license for w in weights)):
+        if key not in lic_keys:
+            lic_keys.append(key)
+
+    biref_name = ""
+
+    if "birefnet" in loaded.models:
+        biref_state = models.inspect([loaded.models["birefnet"]], folder, extra_paths)
+
+        if biref_state and biref_state[0].state == models.PRESENT:
+            biref_name = Path(loaded.models["birefnet"].dest).name
+
+    return InstalledTexture3D(
+        name=mod.name,
+        title=mod.title,
+        precision=mod.precision,
+        license=" + ".join(loaded.licenses[k].name for k in lic_keys),
+        commercial_use=all(loaded.licenses[k].commercial for k in lic_keys),
+        workflows=dict(mod.workflows),
+        loaders={role: Path(loaded.models[w].dest).name for role, w in mod.loaders.items()},
+        formats=mod.formats,
+        guides=mod.guides,
+        supports_loras=mod.supports_loras,
+        requires_cuda=mod.requires_cuda,
+        seconds=measure.seconds if measure else None,
+        birefnet_filename=biref_name,
+    )
+
+
+def require_texture_3d() -> InstalledTexture3D:
+    """Return `InstalledTexture3D`, or raise an actionable ValueError before touching GPU."""
+    found = installed_texture_3d()
+
+    if found is not None:
+        return found
+
+    raise ValueError(
+        "3D mesh texturing (SDXL 1.0 + MV-Adapter) is not installed. Enable it with "
+        "`imagehearth-mcp setup --3d-texture` (or `--only-3d --3d-texture`), or call "
+        "setup_status to install it from here."
+    )

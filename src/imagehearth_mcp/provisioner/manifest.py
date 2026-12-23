@@ -239,6 +239,44 @@ class CatalogModel:
 
 
 @dataclass(frozen=True)
+class Texture3DModule:
+    """Installable 3D texturing module (MV-Adapter over shared SDXL 1.0 + style LoRAs)."""
+
+    name: str
+    title: str
+    license: str
+    requires_cuda: bool
+    min_vram_mib: int
+    precision: str
+    models: tuple[Model, ...]
+    nodes: tuple[NodePin, ...] = ()
+    workflows: dict = field(default_factory=dict)
+    loaders: dict = field(default_factory=dict)
+    formats: tuple[str, ...] = ()
+    guides: tuple[str, ...] = ()
+    supports_loras: bool = True
+    seconds: dict = field(default_factory=dict)
+    vram_mib: dict = field(default_factory=dict)
+    offload_mib: dict = field(default_factory=dict)
+
+    def workflow(self, guide: str):
+        return self.workflows.get(guide)
+
+    def measure(self, tier: int):
+        usable = [level for level in sorted(self.seconds) if level <= tier]
+
+        if not usable:
+            return None
+
+        level = usable[-1]
+        return Measure(
+            self.seconds.get(level),
+            self.vram_mib.get(level),
+            self.offload_mib.get(level, 0),
+        )
+
+
+@dataclass(frozen=True)
 class Pick:
     """A model with the precision chosen for it."""
 
@@ -255,6 +293,7 @@ class ModelSet:
 
     picks: dict = field(default_factory=dict)
     defaults: dict = field(default_factory=dict)
+    texture_3d: bool = False
 
     def of(self, capability):
         return tuple(self.picks.get(capability, ()))
@@ -275,8 +314,13 @@ class ModelSet:
     def all(self):
         return [(cap, pick) for cap in CAPABILITIES for pick in self.of(cap)]
 
+    def supports_sdxl_loras(self, legacy_quality: bool = False) -> bool:
+        """Whether this set has real SDXL 1.0 (either in `high` or via 3D texturing)."""
+        has_high_sdxl = self.pick("high", "sdxl") is not None and not legacy_quality
+        return bool(has_high_sdxl or self.texture_3d)
+
     def __bool__(self):
-        return any(self.picks.values())
+        return bool(any(self.picks.values()) or self.texture_3d)
 
 
 @dataclass(frozen=True)
@@ -354,6 +398,7 @@ class Manifest:
     catalog: dict[str, CatalogModel] = field(default_factory=dict)
     # capability -> {level in GB -> "model:precision"}
     recommended_models: dict = field(default_factory=dict)
+    texture_3d: Texture3DModule | None = None
 
     def lora_licenses(self, loras):
         """The licenses of those LoRAs, without repeats."""
@@ -397,6 +442,91 @@ class Manifest:
             return False
 
         return not entry.requires_cuda or supports_cuda(detection)
+
+    def is_texture_3d_compatible(self, detection=None):
+        """Whether the 3D texturing module is supported on `detection`."""
+        if self.texture_3d is None:
+            return False
+
+        if detection is not None and detection.system == "darwin":
+            return False
+
+        return not self.texture_3d.requires_cuda or supports_cuda(detection)
+
+    def require_texture_3d(self, detection=None):
+        """Return `self.texture_3d`, or raise ProvisionError when unsupported on `detection`."""
+        if self.texture_3d is None:
+            raise ProvisionError("3D texturing is not defined in the manifest.")
+
+        if detection is not None and not self.is_texture_3d_compatible(detection):
+            reason = (
+                "requires an NVIDIA GPU with CUDA"
+                if self.texture_3d.requires_cuda
+                else "is not supported on macOS"
+            )
+            raise ProvisionError(
+                f"3D texturing ({self.texture_3d.title}) {reason}, and this machine has "
+                f"{_platform_label(detection)}."
+            )
+
+        return self.texture_3d
+
+    def texture_3d_weights(self):
+        """All expanded weights needed by the 3D texturing module (including shared SDXL 1.0)."""
+        if self.texture_3d is None:
+            return ()
+
+        return self.expand(self.texture_3d.models)
+
+    def texture_3d_adapter_weights(self):
+        """Weights specific to 3D texturing (excluding shared SDXL 1.0 base + offset LoRA)."""
+        if self.texture_3d is None:
+            return ()
+
+        sdxl_shared = (
+            {m.name for m in self.expand((self.models["sdxl_base"],))}
+            if "sdxl_base" in self.models
+            else set()
+        )
+        return tuple(w for w in self.texture_3d_weights() if w.name not in sdxl_shared)
+
+    def describe_texture_3d(self, vram_mib=0, detection=None):
+        """Metadata for `setup`, `setup_status` and `list_workflows` about 3D texturing."""
+        mod = self.texture_3d
+
+        if mod is None:
+            return None
+
+        tier = tier_of(vram_mib)
+        measure = mod.measure(tier)
+        all_weights = self.texture_3d_weights()
+        adapter_weights = self.texture_3d_adapter_weights()
+        lic_keys = []
+
+        for key in (mod.license, *(w.license for w in all_weights)):
+            if key not in lic_keys:
+                lic_keys.append(key)
+
+        return {
+            "name": mod.name,
+            "title": mod.title,
+            "precision": mod.precision,
+            "supported": self.is_texture_3d_compatible(detection),
+            "requires_cuda": mod.requires_cuda,
+            "min_vram_mib": mod.min_vram_mib,
+            "fits": not vram_mib or vram_mib >= mod.min_vram_mib,
+            "adapter_bytes": sum(w.bytes for w in adapter_weights),
+            "total_bytes": sum(w.bytes for w in all_weights),
+            "license": self.licenses[mod.license],
+            "licenses": [self.licenses[k] for k in lic_keys],
+            "commercial_use": all(self.licenses[k].commercial for k in lic_keys),
+            "guides": list(mod.guides),
+            "supports_loras": mod.supports_loras,
+            "formats": list(mod.formats),
+            "seconds": measure.seconds if measure else None,
+            "vram_mib": measure.vram_mib if measure else None,
+            "offload_mib": measure.offload_mib if measure else None,
+        }
 
     def min_vram_mib(self, profile):
         """The least VRAM at which the profile works with any of its choices."""
@@ -650,6 +780,13 @@ class Manifest:
             picks = model_set.of(capability)
 
             if capability in profile.capabilities and not picks:
+                if (
+                    profile.name == ONLY_3D_PROFILE.name
+                    and capability == "3d"
+                    and model_set.texture_3d
+                ):
+                    continue
+
                 raise ProvisionError(
                     f"The {profile.name} profile needs at least one {capability} model."
                 )
@@ -672,6 +809,14 @@ class Manifest:
             chosen.extend(option.models)
             nodes.extend(node for node in option.nodes if node not in nodes)
 
+        extra_vram = []
+
+        if model_set.texture_3d:
+            tex_mod = self.require_texture_3d()
+            chosen.extend(tex_mod.models)
+            nodes.extend(node for node in tex_mod.nodes if node not in nodes)
+            extra_vram.append(tex_mod.min_vram_mib)
+
         high = model_set.default("high")
         edit = model_set.default("edit")
         return dataclasses.replace(
@@ -679,6 +824,7 @@ class Manifest:
             min_vram_mib=max(
                 profile.min_vram_mib,
                 *(self.option_of(cap, pick).min_vram_mib for cap, pick in model_set.all()),
+                *extra_vram,
             ),
             models=self.expand(chosen),
             nodes=tuple(nodes),
@@ -1099,6 +1245,115 @@ def _parse_catalog(entries, models, nodes, licenses):
     return catalog
 
 
+def _parse_texture_3d(entry, models, nodes, licenses):
+    if entry is None:
+        return None
+
+    name = entry["name"]
+    title = entry["title"]
+    license_key = entry["license"]
+
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("texture_3d: name must be a non-empty string")
+
+    if not isinstance(title, str) or not title.strip():
+        raise ValueError("texture_3d: title must be a non-empty string")
+
+    if license_key not in licenses:
+        raise ValueError(f"texture_3d: unknown license {license_key}")
+
+    requires_cuda = entry.get("requires_cuda", False)
+
+    if not isinstance(requires_cuda, bool):
+        raise TypeError("texture_3d: requires_cuda must be a boolean")
+
+    min_vram_mib = entry["min_vram_mib"]
+
+    if isinstance(min_vram_mib, bool) or not isinstance(min_vram_mib, int) or min_vram_mib <= 0:
+        raise ValueError("texture_3d: min_vram_mib must be a positive integer")
+
+    precision = entry.get("precision", "fp16")
+
+    if not isinstance(precision, str) or not precision.strip():
+        raise ValueError("texture_3d: precision must be a non-empty string")
+
+    raw_models = entry.get("models", ())
+
+    if not raw_models:
+        raise ValueError("texture_3d: models cannot be empty")
+
+    weights = tuple(models[item] for item in raw_models)
+
+    # Verify shared SDXL 1.0 dependency is declared via requires.
+    expanded = {}
+    pending = list(weights)
+
+    while pending:
+        cur = pending.pop(0)
+
+        if cur.name not in expanded:
+            expanded[cur.name] = cur
+            pending.extend(models[req] for req in cur.requires)
+
+    for shared_req in ("sdxl_base", "sdxl_offset_lora"):
+        if shared_req not in expanded:
+            raise ValueError(f"texture_3d: must require shared {shared_req}")
+
+    node_pins = tuple(nodes[item] for item in entry.get("nodes", ()))
+    workflows = dict(entry.get("workflows", {}))
+
+    if set(workflows) != {"text", "image"} or not all(
+        isinstance(v, str) and v.strip() for v in workflows.values()
+    ):
+        raise ValueError("texture_3d: workflows must define 'text' and 'image'")
+
+    loaders = dict(entry.get("loaders", {}))
+
+    for weight in loaders.values():
+        if weight not in models:
+            raise ValueError(f"texture_3d: unknown loader weight {weight}")
+
+    formats = tuple(entry.get("formats", ()))
+
+    if (
+        not formats
+        or any(fmt not in FORMATS_3D for fmt in formats)
+        or len(set(formats)) != len(formats)
+    ):
+        raise ValueError(
+            f"texture_3d: formats must be distinct values from {', '.join(FORMATS_3D)}"
+        )
+
+    guides = tuple(entry.get("guides", ()))
+
+    if set(guides) != {"text", "image"} or len(guides) != 2:
+        raise ValueError("texture_3d: guides must be ['text', 'image']")
+
+    supports_loras = entry.get("supports_loras", True)
+
+    if not isinstance(supports_loras, bool):
+        raise TypeError("texture_3d: supports_loras must be a boolean")
+
+    return Texture3DModule(
+        name=name,
+        title=title,
+        license=license_key,
+        requires_cuda=requires_cuda,
+        min_vram_mib=min_vram_mib,
+        precision=precision,
+        models=weights,
+        nodes=node_pins,
+        workflows=workflows,
+        loaders=loaders,
+        formats=formats,
+        guides=guides,
+        supports_loras=supports_loras,
+        seconds={int(k): v for k, v in entry.get("seconds", {}).items()},
+        vram_mib={int(k): v for k, v in entry.get("vram_mib", {}).items()},
+        offload_mib={int(k): v for k, v in entry.get("offload_mib", {}).items()},
+    )
+
+
 def parse(values):
     """Convierte y valida el contenido del manifiesto."""
     try:
@@ -1232,6 +1487,7 @@ def parse(values):
                 raise ValueError(f"{profile.name}: unknown base profile {profile.variant_of}")
 
         catalog = _parse_catalog(values.get("catalog", {}), models, nodes, licenses)
+        texture_3d = _parse_texture_3d(values.get("texture_3d"), models, nodes, licenses)
         recommended = {
             capability: {int(level): text for level, text in table.items()}
             for capability, table in values.get("recommended", {}).items()
@@ -1302,6 +1558,7 @@ def parse(values):
         loras,
         catalog,
         recommended,
+        texture_3d,
     )
 
 
@@ -1317,6 +1574,14 @@ def _check_workflow_files(loaded):
                         f"Invalid models.toml: {model.name} {option.precision} names the "
                         f"workflow {workflow}, which is not in the package."
                     )
+
+    if loaded.texture_3d is not None:
+        for guide, workflow in loaded.texture_3d.workflows.items():
+            if not (folder / f"{workflow}.json").is_file():
+                raise ProvisionError(
+                    f"Invalid models.toml: texture_3d ({guide}) names the workflow "
+                    f"{workflow}, which is not in the package."
+                )
 
 
 def load():

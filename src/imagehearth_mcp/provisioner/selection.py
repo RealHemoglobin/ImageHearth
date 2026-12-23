@@ -39,7 +39,9 @@ def installed_set(catalog, records, models_dir):
     if base is None:
         return None
 
-    if records.models:
+    tex_3d = bool(getattr(records, "texture_3d", False))
+
+    if records.models or tex_3d and base.name == ONLY_3D_PROFILE.name:
         picks = {}
 
         for capability in CAPABILITIES:
@@ -57,12 +59,14 @@ def installed_set(catalog, records, models_dir):
             if found:
                 picks[capability] = tuple(found)
 
-        return ModelSet(picks, dict(records.defaults))
+        return ModelSet(picks, dict(records.defaults), texture_3d=tex_3d)
 
     picks = {}
 
     if base.fixed:
-        return catalog.fixed_set(base)
+        fixed = catalog.fixed_set(base)
+        fixed.texture_3d = tex_3d
+        return fixed
 
     if "fast" in base.capabilities:
         picks["fast"] = (Pick("sdxl-turbo", "fp16"),)
@@ -81,7 +85,7 @@ def installed_set(catalog, records, models_dir):
             Pick("kontext", option.precision if option else catalog.catalog["kontext"].options[0].precision),
         )
 
-    return ModelSet(picks, {cap: items[0].model for cap, items in picks.items()})
+    return ModelSet(picks, {cap: items[0].model for cap, items in picks.items()}, texture_3d=tex_3d)
 
 
 def keep_realvisxl(catalog, profile):
@@ -108,6 +112,7 @@ class Request:
 
     picks: dict = field(default_factory=dict)
     defaults: dict = field(default_factory=dict)
+    texture_3d: bool | None = None
 
     def asks(self, capability):
         return capability in self.picks
@@ -123,13 +128,19 @@ def target_set(catalog, profile, old, request, vram, detection=None):
     """
     picks, defaults = {}, {}
     old = old or ModelSet()
+    tex_3d = old.texture_3d if request.texture_3d is None else bool(request.texture_3d)
+
+    if tex_3d:
+        catalog.require_texture_3d(detection=detection)
 
     for capability in CAPABILITIES:
         if request.asks(capability):
             chosen = tuple(request.picks[capability])
 
             if not chosen:
-                if capability in profile.capabilities:
+                if capability in profile.capabilities and not (
+                    profile.name == ONLY_3D_PROFILE.name and capability == "3d" and tex_3d
+                ):
                     raise ProvisionError(f"Choose at least one {capability} model.")
 
                 continue
@@ -141,13 +152,16 @@ def target_set(catalog, profile, old, request, vram, detection=None):
             picks[capability] = old.of(capability)
             defaults[capability] = old.default(capability).model
         elif capability in profile.capabilities:
+            if profile.name == ONLY_3D_PROFILE.name and capability == "3d" and old.texture_3d and not old.of("3d"):
+                continue
+
             pick = catalog.recommended_pick(capability, vram, detection=detection)
 
             if pick is not None:
                 picks[capability] = (pick,)
                 defaults[capability] = pick.model
 
-    return ModelSet(picks, defaults)
+    return ModelSet(picks, defaults, texture_3d=tex_3d)
 
 
 def profile_for(catalog, base, model_set):
@@ -206,10 +220,12 @@ class SetChange:
     switched: list = field(default_factory=list)
     kept_attached: bool = False
     legacy: bool = False
+    texture_3d_added: bool = False
+    texture_3d_removed: bool = False
 
     @property
     def changes_models(self):
-        return bool(self.removed or self.switched or self.legacy)
+        return bool(self.removed or self.switched or self.legacy or self.texture_3d_removed)
 
     @property
     def download_bytes(self):
@@ -234,7 +250,11 @@ def plan_set_change(catalog, records, models_dir, old, new, profile, legacy=Fals
     ]
 
     if old is None:
+        change.texture_3d_added = bool(new.texture_3d)
         return change
+
+    change.texture_3d_added = bool(new.texture_3d and not old.texture_3d)
+    change.texture_3d_removed = bool(old.texture_3d and not new.texture_3d)
 
     for capability in CAPABILITIES:
         before = {pick.model: pick for pick in old.of(capability)}
@@ -269,8 +289,14 @@ def plan_set_change(catalog, records, models_dir, old, new, profile, legacy=Fals
     if legacy and "realvisxl" not in keep:
         leaving.append(catalog.models["realvisxl"])
 
-    # LoRAs are for SDXL 1.0 only: they leave with it.
-    if any(pick.model == "sdxl" for _, pick in change.removed):
+    # LoRAs are for SDXL 1.0 (either `sdxl` in `high` or 3D texturing): they only leave
+    # when the installation loses BOTH consumers of SDXL 1.0.
+    old_had_sdxl = old.supports_sdxl_loras(legacy_quality=bool(records.legacy_quality and not old.texture_3d))
+    new_has_sdxl = new.supports_sdxl_loras(
+        legacy_quality=bool(records.legacy_quality and not legacy and not new.texture_3d)
+    )
+
+    if old_had_sdxl and not new_has_sdxl:
         leaving.extend(catalog.loras.values())
 
     if change.kept_attached:
@@ -305,6 +331,15 @@ def _reason(catalog, old, new, weight):
             switched = new.pick(capability, pick.model)
             names.append(f"{title} {pick.precision}" + (f" -> {switched.precision}" if switched else " removed"))
 
+    if (
+        old
+        and old.texture_3d
+        and not new.texture_3d
+        and catalog.texture_3d is not None
+        and weight in catalog.texture_3d_weights()
+    ):
+        names.append(f"{catalog.texture_3d.title} {catalog.texture_3d.precision} removed")
+
     return "; ".join(dict.fromkeys(names)) or "no longer used"
 
 
@@ -320,6 +355,7 @@ def record(records, profile, legacy=False):
         for capability in CAPABILITIES
         if model_set.of(capability)
     }
+    records.texture_3d = bool(model_set.texture_3d)
     records.legacy_quality = bool(legacy)
     records.defaults = {
         capability: model_set.default(capability).model
@@ -351,6 +387,12 @@ def describe_set(catalog, model_set):
         ]
         lines.append(f"{CAPABILITY_LABELS[capability]}: {', '.join(parts)}")
 
+    if model_set.texture_3d and catalog.texture_3d is not None:
+        lines.append(
+            f"3D texturing: {catalog.texture_3d.name}:{catalog.texture_3d.precision} "
+            f"({catalog.texture_3d.title})"
+        )
+
     return lines
 
 
@@ -364,11 +406,17 @@ def show_change(change, catalog):
     for capability, pick in change.added:
         print(f"  + {catalog.catalog[pick.model].title} {pick.precision} ({CAPABILITY_LABELS[capability].lower()})")
 
+    if change.texture_3d_added and catalog.texture_3d is not None:
+        print(f"  + {catalog.texture_3d.title} {catalog.texture_3d.precision} (3D texturing)")
+
     for capability, name, before, after in change.switched:
         print(f"  ~ {catalog.catalog[name].title}: {before} -> {after} ({CAPABILITY_LABELS[capability].lower()})")
 
     for capability, pick in change.removed:
         print(f"  - {catalog.catalog[pick.model].title} {pick.precision} ({CAPABILITY_LABELS[capability].lower()})")
+
+    if change.texture_3d_removed and catalog.texture_3d is not None:
+        print(f"  - {catalog.texture_3d.title} {catalog.texture_3d.precision} (3D texturing)")
 
     if change.legacy:
         print(f"  - {LEGACY_MODEL} (replaced by SDXL 1.0)")
