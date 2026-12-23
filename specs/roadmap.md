@@ -37,6 +37,8 @@ El comando instala uv y el paquete, detecta el hardware, propone un perfil, mues
 | 14. Análisis de modelos | Comparativa de modelos para 8, 16, 24 y 32 GB o más, con decisión; selector múltiple con flechas en `setup` | M | 9, 13 |
 | 15. Nuevos modelos | Los modelos elegidos en la fase 14, con la misma interfaz | L | 11, 14 |
 | 16. v1.0 | macOS experimental y matriz de pruebas completa | M | 6–13, 15 |
+| 17. Generación 3D | Modelos 3D (TRELLIS.2, Pixal3D, SF3D, TripoSG, TripoSR y Hi3DGen) con recorte BiRefNet, encuadre 2D, parámetros óptimos y limpieza nativa de malla | XL | 7, 13, 15, 16 |
+| 18. Texturizado 3D con SDXL y MV-Adapter | Pintar y retexturizar mallas 3D (TripoSG, Hi3DGen, SF3D o archivos propios) reutilizando SDXL 1.0 y sus LoRAs por etapas | L | 13, 15, 17 |
 
 **macOS no bloquea ninguna fase:** no hay Mac disponible, así que se deja preparado sin probar y sin anunciarlo como soportado. Solo sube de nivel cuando se pruebe con hardware real. La fase 5 se puede hacer en paralelo a la 3. Las fases 10, 11 y 14 son independientes entre sí y se pueden hacer en paralelo.
 
@@ -643,6 +645,125 @@ Especificación: [specs/2026-11-17-v1](2026-11-17-v1/requirements.md).
 
 **Listo cuando:** se cumplen los cinco criterios de éxito de la misión.
 
+## Fase 17: Generación 3D
+
+**Objetivo:** incorporar la generación de modelos 3D (por ejemplo en formatos `glb`, `obj` o `fbx`) con un catálogo de modelos *open-source* adaptado a tarjetas desde 8 GB hasta 24 GB o más de VRAM (**TRELLIS.2**, **Pixal3D**, **SF3D**, **TripoSG**, **TripoSR** y **Hi3DGen**), tanto directamente a partir de una imagen o un array de imágenes de entrada como desde un prompt de texto concatenando un modelo de `quality` con el modelo 3D elegido, ajustando calidad y recomendaciones al hardware y avisando con claridad de las limitaciones de licencia de cada modelo.
+
+**Contexto:** tras publicar la v1.0 y contar con el catálogo multimodelo por capacidades de la [fase 15](#fase-15-nuevos-modelos-de-generación) y la gestión de memoria y adaptación al hardware de la [fase 7](#fase-7-adaptación-al-hardware), ImageHearth solo cubre generación y edición 2D. Con esta fase se añade la capacidad `3d` siguiendo el mismo patrón de selección múltiple (varios modelos instalables a la vez, uno predeterminado y elección por petición con `model`) y manteniendo el principio del proyecto: el servidor MCP sigue ligero y sin depender de PyTorch ni de librerías 3D pesadas; todo el cómputo, preprocesado y exportación corren en el entorno de ComfyUI.
+
+### Catálogo de modelos 3D
+
+| Modelo | Perfil de hardware orientativo | Salida principal | Integración prevista en ComfyUI | Licencia y avisos obligatorios |
+|---|---|---|---|---|
+| **TRELLIS.2** (4B) | 12–16 GB (`int8`/descarga a RAM) · 24 GB+ (`bf16`) | Malla O-Voxel compleja (admite superficies abiertas) + **materiales PBR completos** | Nodos nativos (`Comfy-Org/TRELLIS.2`) | **MIT** (uso comercial permitido; verificar licencias de componentes auxiliares como DINOv3/BiRefNet) |
+| **Pixal3D** | 16 GB (modo low-VRAM/descarga a RAM) · 24 GB+ | Malla + **materiales PBR** con retroproyección 1:1 alineada al píxel frontal | Nodos nativos (`Comfy-Org/Pixal3D`, comparte base con TRELLIS.2) | **No comercial / solo investigación** — **aviso explícito obligatorio** en `setup`, `setup_status`, `doctor` y README sobre su restricción de licencia (y la de DINOv3) |
+| **SF3D** (Stable Fast 3D) | Desde 6–8 GB | Malla rápida (~1–2 s) con UV unwrap y **materiales PBR básicos** | Nodo personalizado fijado en `[nodes.*]` | **Stability AI Community License** (`sai-community`: gratis para investigación y uso comercial por debajo de 1 M USD/año; documentar `HF_TOKEN` si el origen exige aceptación) |
+| **TripoSG** (1.5B) | Desde 8–10 GB | **Solo geometría** de alta nitidez (ideal para impresión 3D / escultura base) | Nodo personalizado fijado en `[nodes.*]` | **MIT** (uso comercial permitido) |
+| **TripoSR** | Desde 6–8 GB (opción ligera para GPUs modestas) | Malla ultrarrápida (<1 s) de menor detalle con color por vértice / textura básica | Nodo personalizado fijado en `[nodes.*]` | **MIT** (uso comercial permitido) |
+| **Hi3DGen** | 10–16 GB (`512³`) · 24 GB (`1024³`) | **Solo geometría** con alto detalle superficial (*normal-bridging*) | Nodo personalizado fijado en `[nodes.*]` | **MIT** (uso comercial permitido; verificar subcomponentes) |
+
+### Spike, catálogo y nodos
+
+- [ ] **Spike técnico en ComfyUI (Linux y Windows):** verificar el soporte en ComfyUI de los seis modelos —nodos nativos para **TRELLIS.2** y **Pixal3D** (valorando si conviene subir la versión fijada de ComfyUI en una versión menor siguiendo `docs/versioning.md`) y nodos personalizados con commit y SHA-256 fijados en `[nodes.*]` para **SF3D**, **TripoSG**, **TripoSR** y **Hi3DGen**—, comprobando que todas las dependencias de malla, rasterización y exportación se instalan con ruedas precompiladas mediante `uv` sin exigir compilación manual de CUDA (`nvcc`) al usuario. Si algún nodo personalizado exige compilación no portable en Windows o Linux, documentar la alternativa o el alcance en el spike antes de cerrar el manifiesto.
+- [ ] **Formatos de salida (`glb`, `obj`, `fbx`):** validar la exportación desde los flujos de ComfyUI (con materiales PBR en TRELLIS.2, Pixal3D y SF3D; color básico en TripoSR; y malla limpia sin textura lista para impresión/escultura en TripoSG y Hi3DGen), fijando un formato por defecto (por ejemplo `glb`) y permitiendo elegir `obj` o `fbx`.
+- [ ] **Pesos, componentes compartidos y licencias en `models.toml`:** añadir la capacidad `3d` (`[catalog.*]`) con los seis modelos, reutilizando componentes compartidos una sola vez —en especial **BiRefNet** como segmentador de recorte de fondo de alta precisión para todos los flujos 3D, además de DINOv3, VAEs y MoGe entre TRELLIS.2 y Pixal3D—, todos con repositorio, revisión, tamaño, SHA-256 y licencias verificadas.
+- [ ] **Avisos claros de licencia (especialmente Pixal3D y SF3D):** mostrar en el consentimiento de `setup`, en `setup_status` y en `list_workflows` si cada modelo permite uso comercial, destacando con una advertencia visible la **limitación a uso no comercial / investigación de Pixal3D** y las condiciones de la **Stability AI Community License** (y `HF_TOKEN` si aplica) en **SF3D**.
+- [ ] **Instalación independiente o combinada:** permitir instalar uno o varios modelos `3d` (con uno predeterminado) tanto junto a los modelos 2D (`fast`, `quality`, `edit`) como **por separado** (solo capacidad `3d`), para quien únicamente quiera convertir sus propias imágenes a 3D sin descargar modelos de generación de imagen.
+
+### Calidad y recomendación adaptadas al hardware
+
+- [ ] **Medición por niveles de hardware:** medir VRAM, descarga a RAM y tiempos de generación de cada modelo 3D en 8, 16 y 24 GB o más (simulando niveles con `--reserve-vram`, como en la [fase 14](#fase-14-análisis-de-modelos-de-generación)).
+- [ ] **Recomendación por GPU y escalera automática de calidad 3D:**
+  - **GPUs modestas o de 8 GB:** recomendar **SF3D** (cuando se quiera textura rápida), **TripoSG** (cuando se priorice geometría limpia) o **TripoSR** como opción ligera de menor calidad pero mínimo consumo cuando no se disponga de buena GPU.
+  - **Gama media (12–16 GB):** habilitar además **Hi3DGen**, **TRELLIS.2** (en precisión cuantizada/`int8` o resolución media `512³`–`1024³` con descarga parcial a RAM) y **Pixal3D** en modo de baja VRAM si las mediciones lo confirman.
+  - **Gama alta (24 GB o más):** **TRELLIS.2** (`bf16`, hasta `1536³`), **Pixal3D** y **Hi3DGen** a máxima resolución y fidelidad de texturas.
+- [ ] Ajustar automáticamente precisión y parámetros de resolución/malla según la VRAM y RAM detectadas (`auto`), permitiendo en `setup` y al generar elegir cualquier modelo o nivel concreto con advertencia si supera la memoria recomendada, igual que en los modelos 2D.
+
+### Mejoras de calidad de serie en los workflows (sin complicar la instalación)
+
+- [ ] **Recorte de fondo fino con BiRefNet:** integrar **BiRefNet** como paso automático previo en los workflows de todos los modelos 3D cuando la imagen de entrada no traiga canal alfa limpio, evitando halos blancos, bordes mordidos y geometría residual alrededor de la malla (clave especialmente en modelos *feed-forward* como SF3D y TripoSR).
+- [ ] **Pre-prompt, encuadre óptimo y LoRAs en la etapa 2D previa:** en el flujo concatenado `Texto → 2D → 3D`, ajustar automáticamente el encuadre y las directrices de generación 2D para favorecer la reconstrucción volumétrica (objeto completo centrado y sin recortar, vista 3/4 limpia, fondo liso neutro e iluminación difusa sin sombras duras) y **permitir aplicar las LoRAs de la [fase 13](#fase-13-loras-para-sdxl-10)** cuando la etapa 2D use SDXL 1.0, de forma que el modelo 3D herede directamente ese salto de detalle y estilo sin coste extra en la etapa 3D.
+- [ ] **Parámetros óptimos en SF3D (y modelos ligeros):** configurar el workflow de **SF3D** para exprimir su calidad en tarjetas desde 8 GB activando su módulo interno de ***delighting*** (elimina brillos y sombras quemadas de la imagen para obtener un albedo PBR limpio), subiendo la resolución de textura (`2048` por defecto cuando la VRAM lo permita, `1024` en modo muy ajustado) y ajustando su remallado interno (*quads* / presupuesto de vértices).
+- [ ] **Limpieza y acabado con nodos nativos de malla de ComfyUI:** encadenar al final de los workflows 3D los nodos nativos de postprocesado de malla de ComfyUI (*Fill Holes*, *Remesh*, *Smooth Normals*, *Decimate* y horneado de normales/oclusión ambiental cuando proceda) para eliminar el aspecto dentado o abollado del *Marching Cubes* casi sin coste adicional de GPU.
+
+### Flujos de generación: directo y concatenado
+
+- [ ] **Flujo 1 — Imagen o array de imágenes a 3D (modelo 3D por separado):**
+  - Acepta una ruta de imagen (y una **lista de imágenes** `image_paths` en los modelos cuyo workflow admita reconstrucción multivista, como TRELLIS.2; si el modelo 3D elegido solo admite una imagen y se pasan varias, rechaza la petición antes de tocar la GPU indicando qué modelos admiten multivista).
+  - Valida todas las rutas, formatos y permisos antes de tocar la GPU.
+  - Aísla el sujeto con **BiRefNet** (cuando la imagen no tenga canal alfa), ejecuta el workflow del modelo 3D elegido (o el predeterminado instalado) y aplica la limpieza nativa de malla de ComfyUI antes de exportar.
+  - Funciona aunque no haya ningún modelo 2D (`fast` o `quality`) instalado.
+- [ ] **Flujo 2 — Texto a 3D con dos modelos concatenados (`quality` → modelo 3D):**
+  - Cuando el usuario pide en el prompt generar un objeto en 3D sin aportar imagen previa, el motor ejecuta dos etapas encadenadas dentro de una **única `generation_session`** (los modelos de lenguaje locales se descargan una sola vez al principio y se restauran al terminar):
+    1. **Etapa 2D (`quality`):** genera la imagen base con el modelo `quality` predeterminado (o el indicado, admitiendo `loras` si es SDXL 1.0), aplicando el pre-prompt/encuadre óptimo para reconstrucción 3D (sujeto completo en vista 3/4, fondo neutro e iluminación uniforme).
+    2. **Liberación intermedia en ComfyUI:** descarga de VRAM los pesos del modelo `quality` cuando la tarjeta no pueda mantener ambos cargados a la vez, evitando picos de memoria que tumben la sesión.
+    3. **Etapa 3D:** toma la imagen recién generada, recorta el fondo con **BiRefNet**, reconstruye con el modelo `3d` elegido (`trellis-2`, `pixal3d`, `sf3d`, `triposg`, `triposr` o `hi3dgen`), pasa por los nodos nativos de limpieza de malla y exporta en el formato solicitado (`glb`, `obj`, `fbx`).
+  - Si solo hay modelos `3d` instalados sin ningún modelo `quality` y se pide texto a 3D sin `image_paths`, falla antes de tocar la GPU con un error claro que indica qué comando de `imagehearth-mcp setup` añade un modelo `quality` o que se pase una imagen de entrada.
+- [ ] **Trabajos largos y recuperación:** integrar ambos flujos en el sistema de trabajos en segundo plano (`RUNNING: ...`, espera por etapas `Generating reference image (1/2)` y `Generating 3D model (2/2)`, consulta y cancelación) y en `recover_engine`, devolviendo la ruta del archivo 3D generado y, en el flujo concatenado, también la ruta de la imagen intermedia.
+
+### MCP, CLI e instalación
+
+- [ ] **Exposición en el servidor MCP:** diseñar la interfaz MCP manteniendo el principio de la [fase 5](#fase-5-integración-con-agentes) para que incluso modelos locales pequeños (7B–14B) la usen sin confusión (evaluando una herramienta dedicada como `create_3d_model` o extensión clara de parámetros con `prompt`, `image_paths`, `format`, `quality` y `model`), reutilizando consulta y cancelación de trabajos.
+- [ ] **Instrucciones y descubrimiento:** actualizar `FastMCP(instructions=...)`, la skill `imagehearth` y `list_workflows` (mostrando los modelos `3d` instalados, si generan textura PBR o solo geometría, si admiten multivista, formatos soportados, licencia con aviso no comercial en Pixal3D y tiempos estimados) para que el agente elija el modelo 3D adecuado y sepa cuándo concatenar `quality` + 3D o llamar directamente al modelo 3D con imagen(es).
+- [ ] **Instalador y mantenimiento:** añadir el paso opcional de selección múltiple de modelos 3D en `setup` interactivo (mostrando tamaño, VRAM recomendada, tipo de salida —PBR, color básico o solo geometría—, tiempos medidos y avisos de licencia, con opción de no instalar ninguno o instalar solo 3D), opciones CLI (`--3d-models`), soporte en `setup_status` y `setup_start`, verificación en `doctor` (pesos, nodos y exportadores) y limpieza completa en `uninstall` y `update --move-to`.
+
+### Documentación y pruebas
+
+- [ ] Actualizar `README.md`, `README.es.md`, `llms-install.md`, `docs/troubleshooting.md` y `THIRD_PARTY_NOTICES.md` con la tabla comparativa de los seis modelos 3D (VRAM, con/sin textura, tiempos, licencias y advertencia explícita de la licencia no comercial de Pixal3D), formatos soportados (`glb`, `obj`, `fbx`) y ejemplos de uso.
+- [ ] Ampliar `scripts/contract.py` y `contract_latest.py` para verificar todos los nodos y entradas de los workflows de cada modelo 3D (`trellis-2`, `pixal3d`, `sf3d`, `triposg`, `triposr` y `hi3dgen`).
+- [ ] **Pruebas sencillas por cada modelo (descarga, instalación y ejecución del flujo):** realizar para **cada uno de los seis modelos** (`TRELLIS.2`, `Pixal3D`, `SF3D`, `TripoSG`, `TripoSR` y `Hi3DGen`) una prueba sencilla de extremo a extremo que verifique su descarga y comprobación SHA-256, su instalación limpia en ComfyUI (incluidos sus nodos y dependencias) y la ejecución real de su flujo de generación produciendo un archivo 3D válido en disco.
+- [ ] **Pruebas simuladas:** validación previa de rutas, array de imágenes (incluyendo rechazo en modelos de vista única), formatos y elección con `model`; avisos de licencia en `setup` y `setup_status` (en especial Pixal3D); rechazo sin GPU cuando falta capacidad `3d` o falta `quality` en el flujo concatenado; ejecución de las dos etapas dentro de una sola `generation_session` con liberación intermedia; selección automática según VRAM simulada; cancelación entre etapas conservando la limpieza de GPU; instalación de uno o varios modelos `3d` solos o combinados y conservación de pesos compartidos al cambiar el conjunto.
+- [ ] **Pruebas reales etiquetadas:** además de la prueba sencilla de descarga, instalación y ejecución de cada modelo, probar el flujo concatenado texto → `quality` → 3D, imagen única → 3D y array multivista → 3D en Linux y Windows, comprobando que los `.glb`, `.obj` y `.fbx` generados tienen geometría (y texturas cuando corresponda) válidas y midiendo los niveles simulados de 8, 16 y 24+ GB.
+
+**Listo cuando:**
+
+- `imagehearth-mcp setup` permite elegir e instalar uno o varios modelos 3D (**TRELLIS.2**, **Pixal3D**, **SF3D**, **TripoSG**, **TripoSR** y **Hi3DGen**), solos o junto a modelos 2D, recomendando según la GPU (con **TripoSR**/**SF3D**/**TripoSG** para tarjetas ajustadas) y avisando claramente de la limitación de licencia no comercial de **Pixal3D** y de las condiciones de **SF3D**.
+- Se han completado con éxito las pruebas sencillas de descarga, instalación y ejecución del flujo para cada uno de los seis modelos 3D.
+- A partir de una imagen (o un array de imágenes en los modelos compatibles), el servidor MCP genera un archivo 3D válido (`glb`, `obj` o `fbx`) con el modelo 3D elegido o predeterminado.
+- A partir de un prompt que pide un modelo 3D sin imagen previa, el servidor MCP encadena en una sola sesión de GPU un modelo `quality` y el modelo 3D, devolviendo el archivo 3D exportado y restaurando los modelos de lenguaje locales al terminar.
+- `doctor`, `update`, `uninstall` y la prueba de contrato cubren todos los modelos 3D, sus nodos, sus licencias y sus pesos compartidos igual que el resto del catálogo.
+
+## Fase 18: Texturizado 3D con SDXL y MV-Adapter
+
+**Objetivo:** permitir pintar con texturas de alta resolución y estilo controlado las mallas sin textura generadas por **TripoSG** y **Hi3DGen**, mejorar o retexturizar las mallas rápidas de **SF3D** y **TripoSR**, o texturizar cualquier archivo 3D existente (`.glb`, `.obj`, `.fbx`) aportado por el usuario, proyectando vistas multivista coherentes con **SDXL 1.0 + MV-Adapter** (y las LoRAs instaladas de la [fase 13](#fase-13-loras-para-sdxl-10)) en una etapa posterior dentro de la misma sesión de GPU.
+
+**Contexto:** en la [fase 17](#fase-17-generación-3d), **TripoSG** y **Hi3DGen** ofrecen geometría muy nítida con licencia MIT pero salen en gris (sin textura), y **SF3D**/**TripoSR** priorizan rapidez en 8 GB sobre el detalle fino en la parte trasera. Al ejecutar la geometría y la pintura en **etapas separadas con liberación intermedia de VRAM**, incluso una tarjeta de **8–12 GB** puede generar una malla excelente con TripoSG y después pintarla usando el checkpoint **SDXL 1.0** (`openrail-pp`) y las **LoRAs** que el usuario ya tenga instaladas, manteniendo una cadena 100 % apta para uso comercial (`MIT` + `OpenRAIL++` + `Apache-2.0` de MV-Adapter).
+
+### Spike, pesos y nodos
+
+- [ ] **Spike técnico en ComfyUI (Linux y Windows):** validar la integración de **MV-Adapter** condicionada por geometría (renderizado de mapas de normales/posición desde la malla 3D, generación de vistas coherentes alrededor del objeto y horneado/*projection baking* sobre el mapa UV desplegado con los nodos nativos de UV Unwrap de ComfyUI), comprobando que sus dependencias de rasterización y proyección se instalan mediante ruedas precompiladas con `uv` sin exigir compilador CUDA (`nvcc`).
+- [ ] **Catálogo y reutilización de SDXL en `models.toml`:** añadir los pesos de `MV-Adapter` (variantes guiadas por geometría + texto y/o imagen de referencia, con revisión, tamaño, SHA-256 y licencia `apache-2`) declarando **SDXL 1.0** como dependencia compartida (`requires`), de modo que quien ya tenga SDXL instalado solo descargue los adaptadores ligeros y reutilice su checkpoint, su VAE y sus LoRAs sin duplicar archivos.
+
+### Flujos de texturizado por etapas (desde 8–12 GB de VRAM)
+
+- [ ] **Flujo 1 — Generación 3D + Texturizado encadenados (`[2D opcional] → Geometría 3D → Pintura MV-Adapter`):**
+  - Al generar con un modelo de solo geometría (**TripoSG**, **Hi3DGen**) pidiendo resultado texturizado —o al solicitar explícitamente retexturizado de alta calidad sobre **SF3D**/**TripoSR**—, el motor ejecuta todo dentro de una **única `generation_session`**:
+    1. *(Opcional si se parte de texto)* Etapa 2D para obtener la imagen de referencia y liberación de VRAM.
+    2. **Etapa de geometría 3D:** genera y limpia la malla, despliega sus coordenadas UV (con el nodo nativo de UV Unwrap si la malla no las trae) y **descarga el modelo 3D de la VRAM**.
+    3. **Etapa de pintura (`SDXL + MV-Adapter + LoRAs opcionales`):** renderiza las vistas de guía geométrica (normales/posición), genera las vistas multivista coherentes guiadas por la imagen de referencia y/o el prompt (aplicando hasta 3 LoRAs de SDXL si se indican), hornea la textura de alta resolución (más mapas derivados de normales/rugosidad cuando proceda) sobre el UV y exporta el `.glb`, `.obj` o `.fbx` final.
+- [ ] **Flujo 2 — Texturizar o retexturizar una malla 3D existente (`mesh_path` → Pintura MV-Adapter):**
+  - Acepta la ruta de un archivo 3D local (`.glb`, `.obj`, `.fbx`) junto con un `prompt` descriptivo y/o una imagen de estilo/referencia (`image_paths`) y `loras` opcionales de SDXL, devolviendo una nueva copia texturizada sin tocar el archivo original.
+- [ ] **Adaptación al hardware:** ajustar la resolución de las vistas multivista y del atlas UV (`1024` frente a `2048`+) según la VRAM/RAM detectadas para que funcione sin agotamiento de memoria desde tarjetas de **8–12 GB** hasta **24 GB o más**.
+
+### MCP, CLI e instalación
+
+- [ ] **Instalador (`setup`):** ofrecer el módulo de texturizado 3D como opción en el paso de capacidad 3D (`--3d-texture` o entrada en `--3d-models`), indicando claramente el espacio real a añadir (muy reducido si SDXL 1.0 ya está instalado, o incluyendo SDXL 1.0 si aún no lo estaba), y cubrirlo en `setup_status`, `setup_start`, `doctor`, `update` y `uninstall`.
+- [ ] **Interfaz MCP e instrucciones:** permitir activar el texturizado al crear un modelo 3D o pasar `mesh_path` para pintar una malla existente (con soporte de `loras` de SDXL), emitiendo progreso claro por etapa (`Generating 3D geometry`, `Texturing 3D mesh`) y validando antes de tocar la GPU que el módulo de texturizado está instalado (con mensaje accionable de `setup` si falta).
+
+### Documentación y pruebas
+
+- [ ] Actualizar `README.md`, `README.es.md`, `llms-install.md`, `docs/troubleshooting.md` y `THIRD_PARTY_NOTICES.md` con ejemplos de mallas de **TripoSG** y **Hi3DGen** pintadas con SDXL y distintas LoRAs, tiempos y consumo de VRAM medidos en 8, 16 y 24+ GB.
+- [ ] Ampliar `scripts/contract.py` y `contract_latest.py` para cubrir los nodos y entradas de los workflows de texturizado 3D.
+- [ ] **Prueba sencilla de descarga, instalación y ejecución:** verificar de extremo a extremo la descarga (SHA-256), instalación limpia del nodo y adaptadores en ComfyUI y ejecución real del flujo pintando una malla sin textura hasta obtener un archivo 3D texturizado válido.
+- [ ] **Pruebas simuladas y reales etiquetadas:** validación sin GPU cuando falta el módulo de texturizado o se piden LoRAs no instaladas; reutilización de SDXL compartido al instalar/desinstalar; liberación intermedia de VRAM entre geometría y pintura en una sola `generation_session`; y pruebas reales en Linux y Windows pintando mallas de TripoSG/Hi3DGen (desde prompt con LoRAs y desde `mesh_path` existente) y verificando las texturas UV exportadas.
+
+**Listo cuando:**
+
+- Un usuario con **8–12 GB de VRAM** puede generar un modelo con **TripoSG** o **Hi3DGen** y obtenerlo completamente texturizado en una sola petición gracias a la ejecución por etapas con SDXL + MV-Adapter.
+- Las **LoRAs de SDXL** instaladas se pueden aplicar al texturizado 3D tanto sobre mallas recién generadas como sobre archivos `.glb`/`.obj`/`.fbx` existentes (`mesh_path`).
+- Si SDXL 1.0 ya está instalado, activar el texturizado 3D reutiliza sus pesos sin volver a descargarlos, y desinstalar uno conserva lo que siga usando el otro.
+- Se han superado la prueba sencilla de descarga/instalación/ejecución, la prueba de contrato y las pruebas reales en Linux y Windows.
+
 ## Después de la v1
 
 Por valorar según la demanda, sin compromiso: workflows personalizados, LoRAs elegidas por el usuario (las suyas en `models/loras`, además del catálogo curado de la fase 13), LoRAs para FLUX, upscaling, conexión a un ComfyUI en otra máquina y más agentes y editores según se pida.
@@ -668,6 +789,7 @@ Por valorar según la demanda, sin compromiso: workflows personalizados, LoRAs e
 | Mover una instalación entre discos corrompe o pierde modelos | Alto | Copiar y verificar SHA-256 antes de borrar el origen; el origen sigue funcionando hasta el final |
 | LoRAs con licencias dudosas o que desaparecen | Medio | Catálogo curado solo con licencia clara, revisión y SHA-256 fijados |
 | Los modelos nuevos exigen nodos personalizados que se rompen con ComfyUI | Medio | Preferir soporte nativo, fijar versiones y cubrirlos con la prueba de contrato |
+| Dependencias compiladas de los nodos 3D (`SF3D`, `TripoSG`, `TripoSR`, `Hi3DGen`, `TRELLIS.2`, `Pixal3D`) o del texturizado (`MV-Adapter`) y la exportación a `fbx`/`obj` fallan según plataforma o GPU | Alto | Spike previo en Linux y Windows sin exigir compilador CUDA al usuario, preferir nodos nativos cuando existan, versiones fijadas y soporte experimental documentado fuera de NVIDIA |
 
 ## Decisiones abiertas
 
@@ -682,4 +804,4 @@ Ninguna. Las de la fase 9 se cerraron el 2026-11-05 y constan en la [propia fase
 
 ## Siguiente paso
 
-La v1.0 está publicada. Lo siguiente sale de «Después de la v1», según la demanda y los informes de otro hardware; para empezar una, usa la skill `feature-spec`.
+La v1.0 está publicada. Los siguientes objetivos planificados son la **[fase 17: Generación 3D](#fase-17-generación-3d)** y, a continuación, la **[fase 18: Texturizado 3D con SDXL y MV-Adapter](#fase-18-texturizado-3d-con-sdxl-y-mv-adapter)**; el resto sale de «Después de la v1», según la demanda y los informes de otro hardware. Para empezar una fase, usa la skill `feature-spec`.
