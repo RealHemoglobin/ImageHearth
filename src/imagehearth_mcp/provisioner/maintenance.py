@@ -136,13 +136,13 @@ def _update(args):
         if issues:
             raise ProvisionError("\n".join(issue.message for issue in issues))
 
+    platform = detect.detect(disk_path=comfy_dir).platform
+    torch = catalog.pytorch.get(platform.index)
+
     if records.mode == ATTACHED:
         # De un ComfyUI ajeno solo se actualiza el nodo, y solo si es propio.
         comfyui.install_node(comfy_dir, records, allowed=False)
     else:
-        platform = detect.detect(disk_path=comfy_dir).platform
-        torch = catalog.pytorch.get(platform.index)
-
         if comfyui_manager.managed_pid() is not None and (
             records.comfyui_version != catalog.comfyui.version
         ):
@@ -155,8 +155,9 @@ def _update(args):
 
     for node in profile.nodes:
         # Sin permiso para un ComfyUI ajeno: solo se actualiza el nodo propio.
+        kwargs = {"torch": torch} if getattr(node, "use_torch_index", False) else {}
         comfyui.install_custom_node(
-            node, comfy_dir, records, allowed=records.mode != ATTACHED
+            node, comfy_dir, records, allowed=records.mode != ATTACHED, **kwargs
         )
 
     models.ensure_models(profile.models, models_dir, records)

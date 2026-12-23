@@ -10,7 +10,7 @@
 # It uses return instead of exit, which would close the window with `irm | iex`.
 
 function Install-ImageHearth {
-    $Version = "1.0.1"
+    $Version = "1.1.0"
     $Docs = "https://github.com/RealHemoglobin/ImageHearth"
 
     function Show-Failure($Message) {

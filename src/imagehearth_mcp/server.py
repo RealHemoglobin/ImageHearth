@@ -10,81 +10,84 @@ from PIL import Image as PILImage
 from imagehearth_mcp.engine import batch, catalog, config, jobs, orchestrator
 from imagehearth_mcp.engine import loras as loras_module
 from imagehearth_mcp.engine.image_router import create_image as route_image
+from imagehearth_mcp.engine.mesh_router import create_3d as route_3d
+from imagehearth_mcp.engine.mesh_router import plan_3d_request
 from imagehearth_mcp.engine.status import get_status
 
 INSTRUCTIONS = """\
-ImageHearth generates and edits images locally on this computer.
+ImageHearth generates and edits 2D images and 3D models locally on this computer.
 
-create_image is the only image tool. When the user wants more than one image, or \
+create_image is the only 2D image tool. When the user wants more than one image, or \
 you have several to make, make ONE create_image call with a list of prompts in \
 prompt, e.g. prompt=["a fox", "an owl"]. Never call it once per image: the single \
 call returns when all are done and is much faster. For one image, pass a string. To \
-edit, pass the existing files in image_paths. Don't call ComfyUI directly or \
-unload language models yourself: ImageHearth frees the GPU and gives the memory back when it finishes. If you are a \
-local model, this works while you are loaded, so calling it is safe.
+edit, pass the existing files in image_paths.
 
-A generation can take minutes, so it runs in the background. create_image waits \
-a while and then returns one of two things: the result, or a line starting with \
-"RUNNING:" and a job id. RUNNING means the image is still being made. It has NOT \
-failed and nothing was lost: call get_image_job with that job id (as many times as \
-it takes, it waits for you) until it returns the result. Never call create_image \
-again for an image that is RUNNING, and never report it as failed or cut off. \
-cancel_image_job stops a job, only if the user asks for it.
+create_3d is the dedicated 3D model tool (one 3D asset per call, in glb, obj or fbx):
+- Direct image-to-3D: pass image_paths=["/path/object.png"] (or multiple views of \
+the SAME object for multiview models like trellis-2). Automatic BiRefNet background \
+removal runs when the image has no clean alpha channel.
+- Text-to-3D: pass prompt="a carved wooden chest" without image_paths. ImageHearth \
+renders a clean 3D-framed 2D reference image with a quality model (supporting \
+optional SDXL style LoRAs), frees ComfyUI VRAM, and reconstructs the 3D model in a \
+single GPU session, returning the 3D file path on line 1 and REFERENCE_IMAGE: \
+/path.png on line 2.
+
+Don't call ComfyUI directly or unload language models yourself: ImageHearth frees \
+the GPU and gives the memory back when it finishes. If you are a local model, this \
+works while you are loaded, so calling it is safe.
+
+A generation can take minutes, so it runs in the background. create_image and \
+create_3d wait a while and then return one of two things: the result, or a line \
+starting with "RUNNING:" and a job id. RUNNING means the asset is still being made. \
+It has NOT failed and nothing was lost: call get_image_job with that job id (as many \
+times as it takes, it waits for you) until it returns the result. Never call \
+create_image or create_3d again for a job that is RUNNING, and never report it as \
+failed or cut off. cancel_image_job stops a job, only if the user asks for it.
 
 After a tool returns:
-- For one prompt, the first line is the path of the image. Always tell the user \
-that path.
-- For a list of prompts, there is one line per prompt in the order you gave: \
-"3: /path.png" or "3: ERROR: reason". An error on one line doesn't affect the \
-others; retry only those. Tell the user every path.
-- Each following line starting with WARNING: means the image exists but something \
-needs attention. Tell the user and don't generate it again because of a warning.
-- Only say an image exists if a tool returned a path.
+- For create_image with one prompt, line 1 is the image path. For create_3d, line 1 \
+is the .glb/.obj/.fbx path (and line 2 is REFERENCE_IMAGE: /path.png on text-to-3D). \
+Always tell the user every returned path.
+- For create_image with a list of prompts, there is one line per prompt in order: \
+"3: /path.png" or "3: ERROR: reason". Retry only failed items.
+- Lines starting with WARNING: mean the output exists but something needs attention \
+(including non-commercial license notices such as Pixal3D). Tell the user and don't \
+regenerate because of a warning.
+- Only say an image or 3D file exists if a tool returned a path.
 
 If a tool fails:
 - If the error names an `imagehearth-mcp setup` command, tell the user. Never use a \
 different model instead.
 - Otherwise call get_engine_status. recovery_required: call recover_engine, then \
-retry once. busy: another image is being made (jobs lists it), so wait before \
-retrying. stopped ComfyUI: call ensure_comfyui. If it still fails, report the actual \
-error.
-- A call that fails or times out on the client side does not mean the image failed: \
+retry once. busy: another job is running (jobs lists it), so wait before retrying. \
+stopped ComfyUI: call ensure_comfyui. If it still fails, report the actual error.
+- A call that fails or times out on the client side does not mean the job failed: \
 get_image_job with no job id shows the latest job and what happened to it.
 - memory_mode manual: ImageHearth does not touch the user's models, so the user \
 must free GPU memory.
 
-Models: more than one model can be installed for each of fast, high-quality and \
-editing. Without `model`, create_image uses the default of what the request needs. \
-When the user asks for a specific model, or you want to know what is available (speed, \
-license, what each is for), call list_workflows once and pass the "model" name of one \
-of its items in create_image(model=...) (or in an item of a prompt list). The model \
-must be installed and have the capability the request needs: fast or high-quality \
-generation (quality) or editing (image_paths). Never invent a model name, and don't \
-combine model with workflow.
+Models: more than one model can be installed for fast, high-quality, editing and 3d. \
+Without `model`, create_image and create_3d use the default of what the request \
+needs. Call list_workflows to see installed models (for 3d: output_type pbr / \
+basic_texture / geometry_only, multiview, max_references, formats, commercial_use \
+and license_notice — note Pixal3D is strictly non-commercial / research only). Never \
+invent a model name, and don't combine model with workflow.
 
-Styles: when the user asks for a style (pixel art, watercolor, anime...), call \
-list_workflows and, if the "sdxl" item has a "loras" entry that fits, pass its name in \
-create_image(loras=[...]) with quality="high" and model="sdxl" (or SDXL 1.0 as the \
-default). LoRAs only work with SDXL 1.0. Never invent a LoRA name: if none fits, don't \
-use one.
+Styles: when the user asks for a style (pixel art, anime, clay...), call \
+list_workflows and, if "sdxl" has a matching "loras" entry, pass it in loras=[...] \
+(in create_image with quality="high", or in create_3d text-to-3D with \
+quality_model="sdxl" or SDXL as default). LoRAs only work with SDXL 1.0.
 
-Installing: setup_status shows what is missing, sizes and licenses. setup_start \
-downloads many GB. Before calling it you MUST tell the user the profile, the models \
-for each capability (fast_models, quality_models, edit_models: the user can pick \
-several of each, with the size, measured speed and license that setup_status shows), \
-the total download size, the licenses and any warning that a model doesn't fit their \
-GPU, say which ones are recommended, ask them, and wait for a clear yes. Never accept \
-licenses or choose models on their behalf. On an existing installation the lists fix \
-the set of each capability you pass: what isn't listed is deleted, so list the \
-installed ones to keep. ComfyUI and the \
-models take tens of GB: before setup_start also ask whether they want another folder \
-or disk (setup_status install_folder shows the usual one and the disks with free \
-space) and pass it as install_dir. Don't choose it for them. If the user chooses \
-SDXL 1.0 (sdxl), also ask whether they want style LoRAs and which ones (setup_status \
-loras has each one's size and license) and pass their names in loras; ["all"] installs \
-every one. On an existing installation, loras fixes the set: the ones not listed are \
-deleted, so list the installed ones you want to keep. loras needs sdxl among the \
-quality models.
+Installing: setup_status shows hardware-compatible models (CUDA-only 3D models are \
+only offered on NVIDIA CUDA systems), recommended choices for this GPU, sizes, \
+licenses and license_notice. Before calling setup_start you MUST tell the user the \
+profile (or only_3d=True for 3D only), the models (fast_models, quality_models, \
+edit_models, models_3d), style LoRAs (if SDXL 1.0 is chosen), total download size, \
+licenses, non-commercial notices (especially Pixal3D), GPU fit warnings and \
+install_dir options, and wait for a clear yes. Never accept licenses or choose models \
+on their behalf. Passing a capability's list fixes its set (unlisted installed models \
+are deleted; models_3d=["none"] removes 3D models).
 """
 
 mcp = FastMCP("imagehearth", instructions=INSTRUCTIONS)
@@ -120,11 +123,13 @@ async def _wait(ctx, job):
 
 
 def _running_message(job):
+    tool_name = "create_3d" if job.kind == "3d" else "create_image"
+    noun = "3D model" if job.kind == "3d" else "image"
     return (
         f"RUNNING: image job {job.id} is still being generated "
         f"({job.stage}, {job.elapsed}s so far). It has NOT failed and keeps running in "
         f'the background. Call get_image_job(job_id="{job.id}") to keep waiting for it; '
-        "do not call create_image again for this image."
+        f"do not call {tool_name} again for this {noun}."
     )
 
 
@@ -299,6 +304,78 @@ async def create_image(
     return await _respond(job, include_image)
 
 
+@mcp.tool(structured_output=False)
+async def create_3d(
+    prompt: str = "",
+    image_paths: list[str] | None = None,
+    model: str = "",
+    format: str = "glb",
+    quality_model: str = "",
+    loras: list[str | dict] | None = None,
+    negative_prompt: str = "",
+    ctx: Context = None,
+):
+    """Generate a local 3D model (.glb, .obj or .fbx) from an image, multiview images, or text.
+
+    Generates ONE 3D asset per call, running in the background like create_image: if it
+    takes longer than the wait window, returns "RUNNING:" with a job id — poll with
+    get_image_job(job_id=...) until finished (and cancel with cancel_image_job only if
+    asked). All inputs are validated before touching the GPU or unloading local LLMs.
+
+    Two flows:
+    1. Direct image-to-3D (pass image_paths):
+       - Single view: image_paths=["/path/to/object.png"] (works on all 6 3D models,
+         even on --only-3d installations without 2D models).
+       - Multiview: image_paths=["/front.png", "/side.png", ...] representing multiple
+         views of the SAME object (supported on multiview models such as trellis-2, up
+         to 4 views). Automatic BiRefNet background removal runs whenever an input
+         image does not already have a clean alpha channel.
+    2. Text-to-3D (pass prompt without image_paths):
+       - In one GPU session, generates a 3D-framed 2D reference image with an installed
+         high-quality 2D model, releases ComfyUI's cached 2D VRAM, and reconstructs the
+         3D mesh. Saves both files in the output folder.
+
+    model: Installed 3D model name from list_workflows (triposr, sf3d, triposg, hi3dgen,
+      trellis-2, pixal3d). Empty uses the default installed 3D model. Note: pixal3d is
+      strictly non-commercial / research only; sf3d uses Stability AI Community License;
+      trellis-2, sf3d and pixal3d export PBR textures, triposr exports vertex colors, and
+      triposg / hi3dgen export clean untextured geometry.
+    format: "glb" (default, recommended for PBR), "obj" (writes .obj + .mtl + PNG textures
+      when textured) or "fbx" (binary FBX 7.4).
+    quality_model: Installed high-quality 2D model for text-to-3D (empty uses the default).
+    loras: Optional SDXL 1.0 style LoRAs for text-to-3D when quality_model resolves to "sdxl".
+    negative_prompt: Optional elements to avoid in the 2D stage of text-to-3D.
+
+    Returns the absolute path of the .glb/.obj/.fbx file on the first line. On text-to-3D,
+    the second line is "REFERENCE_IMAGE: /path/to/reference.png". Any following "WARNING:"
+    lines report non-fatal notices (such as license notices): tell the user every path and
+    warning.
+    """
+    # Validate synchronously before spawning a background job or touching the GPU.
+    plan_3d_request(
+        prompt=prompt,
+        image_paths=image_paths,
+        model=model,
+        format=format,
+        quality_model=quality_model,
+        loras=loras,
+        negative_prompt=negative_prompt,
+    )
+    job = jobs.start(
+        route_3d,
+        "3d",
+        prompt=prompt,
+        image_paths=image_paths,
+        model=model,
+        format=format,
+        quality_model=quality_model,
+        loras=loras,
+        negative_prompt=negative_prompt,
+    )
+    await _wait(ctx, job)
+    return await _respond(job, False)
+
+
 def _known_job(job_id):
     job = jobs.get(job_id)
 
@@ -359,14 +436,15 @@ def list_workflows() -> list:
     """List the installed models, one item per model. create_image doesn't need this.
 
     It is checked on every call, so a later setup shows up without a restart. Each item:
-    model (the name to pass in create_image(model=...)), capability (fast, high or
-    edit), precision, default (true if create_image uses it when you don't pass model),
-    license, commercial_use, seconds (measured time per image for this GPU, when
-    known) and workflow (an internal name; leave it alone). The SDXL 1.0 item (model
-    "sdxl") also has "loras": the installed style LoRAs, each with name, description,
-    category, trigger_words and the recommended weight, to pass to
-    create_image(loras=[...]). The list is empty if none is installed. If nothing is
-    installed the only item has a next_step saying what to do.
+    model (the name to pass in create_image(model=...) or create_3d(model=...)),
+    capability (fast, high, edit or 3d), precision, default (true if used when you don't
+    pass model), license, commercial_use, seconds (measured time on this GPU, when known)
+    and workflow (internal name). 3D items also include output_type ("pbr",
+    "basic_texture" or "geometry_only"), multiview (bool), max_references (int), formats
+    (["glb", "obj", "fbx"]) and, when special terms apply (such as Pixal3D non-commercial
+    or SF3D Community License), license_notice. The SDXL 1.0 item (model "sdxl") also has
+    "loras" for create_image / create_3d(loras=[...]). If nothing is installed the only
+    item has a next_step saying what to do.
     """
     items = catalog.installed_models()
 
@@ -386,8 +464,17 @@ def list_workflows() -> list:
             "commercial_use": item.commercial_use,
         }
 
+        if item.license_notice:
+            entry["license_notice"] = item.license_notice
+
         if item.seconds is not None:
             entry["seconds"] = item.seconds
+
+        if item.capability == "3d":
+            entry["output_type"] = item.output_type
+            entry["multiview"] = item.multiview
+            entry["max_references"] = item.max_references
+            entry["formats"] = list(item.formats)
 
         if item.capability == "high" and item.workflow == loras_module.WORKFLOW:
             entry["loras"] = loras_module.describe_installed()
@@ -467,37 +554,38 @@ async def setup_start(
     fast_models: list[str] | None = None,
     quality_models: list[str] | None = None,
     edit_models: list[str] | None = None,
+    models_3d: list[str] | None = None,
+    only_3d: bool = False,
 ) -> dict:
     """Install ComfyUI and models. Downloads many GB: ask the user first.
 
-    Before calling this, tell the user the profile, models, size and licenses shown by
-    setup_status and wait for their clear yes. Never decide for them.
-    profile: A profile from setup_status. Experimental profiles are refused.
+    Before calling this, tell the user the profile (or only_3d=True), models, size,
+    licenses and any license_notice (such as Pixal3D's non-commercial restriction) shown
+    by setup_status, and wait for their clear yes. Never decide for them.
+    profile: A profile from setup_status ("fast", "quality", "full"), or "3d" / "" when
+      only_3d=True. Experimental profiles are refused.
     accept_licenses: true only if the user accepted the licenses.
     existing_comfyui: Folder of a ComfyUI to reuse, if setup_status found one and
       the user wants it. Empty installs a separate one.
-    fast_models, quality_models, edit_models: The models to have for each capability, as
-      names from setup_status "models" with an optional precision ("klein-4b",
-      "qwen-image:q4_k_m"). The first of each list is the default. quality_models and
-      edit_models need a profile that has them (quality, full). Empty or omitted: that
-      capability is left as it is (a new installation gets the model recommended for the
-      GPU). On an existing installation a list fixes the set of that capability: missing
-      models are downloaded and verified first, then the ones not listed (or with another
-      precision) are deleted, so include the installed ones the user wants to keep.
+    fast_models, quality_models, edit_models, models_3d: The models to have for each
+      capability, as names from setup_status "models" with an optional precision
+      ("klein-4b", "qwen-image:q4_k_m", "trellis-2:int8"). The first of each list is the
+      default. models_3d is optional on any 2D profile (and required or defaulted to the
+      recommended 3D model when only_3d=True); models_3d=["none"] removes installed 3D
+      models. On an existing installation a list fixes the set of that capability:
+      missing models are downloaded and verified first, then unlisted ones are deleted,
+      so include the installed ones the user wants to keep.
+    only_3d: true installs or updates only ComfyUI and 3D models without requiring or
+      downloading 2D models (keeping any previously installed 2D models untouched).
     quality_model: One quality model name, from earlier versions. Same as
       quality_models=[name].
     install_dir: Absolute folder where ComfyUI and the models go (ComfyUI ends up in
       install_dir/comfyui), if the user chose one from setup_status's install_folder.
-      Empty uses the usual place. It is checked first (space, permissions, file system)
-      and refused with the reason if it doesn't suit. On an existing installation a
-      different folder is refused: the user moves it with `imagehearth-mcp update --move-to`.
+      Empty uses the usual place.
     loras: Only with sdxl among the quality models: the style LoRAs to install, by name
-      from setup_status (or ["all"]), as the user chose. Ask them first: each one has a
-      size and a license. On an existing installation it fixes the set (downloads the
-      missing ones and deletes the others); an empty list or omitting it changes nothing.
-    Returns at once, with the models used and a warning if one doesn't fit the GPU: tell
-    the user. The installation continues even if you disconnect; follow it with
-    setup_status.
+      from setup_status (or ["all"]), as the user chose.
+    Returns at once, with the models used and any GPU fit or license notice: tell the
+    user. The installation continues even if you disconnect; follow it with setup_status.
     """
     from imagehearth_mcp.provisioner import agent_setup
 
@@ -512,4 +600,6 @@ async def setup_start(
         fast_models,
         quality_models,
         edit_models,
+        models_3d,
+        only_3d,
     )

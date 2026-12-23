@@ -4,11 +4,13 @@ Corre en un proceso aparte porque `config` se calcula al importarse y setup
 acaba de escribir `config.toml`.
 """
 
+import struct
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageDraw, UnidentifiedImageError
 
 from imagehearth_mcp.provisioner import ProvisionError
 
@@ -40,9 +42,21 @@ def affected_layer(message):
     return "engine"
 
 
+def _verify_glb(path):
+    data = path.read_bytes()
+
+    if len(data) < 28 or data[:4] != b"glTF":
+        raise ValueError("missing glTF binary header")
+
+    version, total_len, chunk_len, chunk_type = struct.unpack("<IIII", data[4:20])
+
+    if version != 2 or total_len != len(data) or chunk_type != 0x4E4F534A or chunk_len <= 0:
+        raise ValueError("corrupt GLB chunk layout")
+
+
 def run_smoke(run=subprocess.run):
-    """Genera la imagen y devuelve su ruta tras comprobar que es válida."""
-    print("Generating a test image...")
+    """Genera la imagen (o malla 3D en --only-3d) y devuelve su ruta tras verificarla."""
+    print("Generating a test asset...")
 
     try:
         result = run(
@@ -55,7 +69,7 @@ def run_smoke(run=subprocess.run):
         )
     except (OSError, subprocess.SubprocessError) as error:
         raise ProvisionError(
-            f"The test image failed in the engine layer: {error}. "
+            f"The test generation failed in the engine layer: {error}. "
             "Run `imagehearth-mcp doctor` for details."
         ) from error
 
@@ -63,7 +77,7 @@ def run_smoke(run=subprocess.run):
         lines = (result.stderr or "").strip().splitlines()
         message = lines[-1] if lines else f"exit code {result.returncode}"
         raise ProvisionError(
-            f"The test image failed in the {affected_layer(message)} layer: {message} "
+            f"The test generation failed in the {affected_layer(message)} layer: {message} "
             "Run `imagehearth-mcp doctor` for details."
         )
 
@@ -71,22 +85,43 @@ def run_smoke(run=subprocess.run):
     path = Path(lines[0]) if lines else None
 
     try:
-        with Image.open(path) as image:
-            image.verify()
-    except (OSError, TypeError, AttributeError, UnidentifiedImageError) as error:
+        if path is not None and path.suffix.lower() == ".glb":
+            _verify_glb(path)
+        else:
+            with Image.open(path) as image:
+                image.verify()
+    except (OSError, TypeError, AttributeError, ValueError, UnidentifiedImageError) as error:
         raise ProvisionError(
-            f"The test image at {path} is not valid: {error}. "
+            f"The test output at {path} is not valid: {error}. "
             "Run `imagehearth-mcp doctor` for details."
         ) from error
 
     return path
 
 
+def _synthetic_rgba_reference(folder):
+    """Simple shaded RGBA object on a transparent background for --only-3d smoke tests."""
+    image = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    draw.ellipse((48, 48, 208, 208), fill=(195, 70, 55, 255), outline=(90, 25, 20, 255), width=4)
+    draw.ellipse((80, 72, 136, 120), fill=(245, 160, 140, 255))
+    path = Path(folder) / "smoke_ref.png"
+    image.save(path, format="PNG")
+    return path
+
+
 def main():
+    from imagehearth_mcp.engine import catalog
     from imagehearth_mcp.engine.image_router import create_image
+    from imagehearth_mcp.engine.mesh_router import create_3d
 
     try:
-        print(create_image(PROMPT, mode="generate", width=SIZE, height=SIZE))
+        if catalog.installed_models("fast") or catalog.installed_models("high"):
+            print(create_image(PROMPT, mode="generate", width=SIZE, height=SIZE))
+        else:
+            with tempfile.TemporaryDirectory() as folder:
+                ref = _synthetic_rgba_reference(folder)
+                print(create_3d(image_paths=[str(ref)], format="glb"))
     except Exception as error:
         print(str(error).replace("\n", " "), file=sys.stderr)
         sys.exit(1)

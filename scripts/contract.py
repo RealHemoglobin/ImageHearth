@@ -33,6 +33,7 @@ def free_port():
 
 
 LORA_WORKFLOW = "sdxl_base.json with 3 chained LoRAs"
+MULTIVIEW_WORKFLOW = "trellis_2.json with 4 multiview references"
 
 
 def lora_workflow():
@@ -45,12 +46,39 @@ def lora_workflow():
     return workflow_runner.apply_loras(template, chosen)
 
 
+def multiview_3d_workflow():
+    """`trellis_2` as the engine expands it for 4 multiview reference images."""
+    from types import SimpleNamespace
+
+    from imagehearth_mcp.engine import mesh_router
+
+    dummy_model = SimpleNamespace(
+        workflow="trellis_2",
+        loaders={
+            "unet": "trellis_2_int8_convrot.safetensors",
+            "clipvision": "dino_v3_L_naf_fp32.safetensors",
+            "shapevae": "trellis_2_shape_vae_bf16.safetensors",
+            "texvae": "trellis_2_texture_vae_bf16.safetensors",
+            "birefnet": "birefnet.safetensors",
+        },
+    )
+    return mesh_router.build_3d_workflow(
+        dummy_model,
+        ["v1.png", "v2.png", "v3.png", "v4.png"],
+        [True, False, True, False],
+        "glb",
+        "contract_test",
+        total_vram_mib=24000,
+    )
+
+
 def workflows():
     found = {
         file.name: json.loads(file.read_text(encoding="utf-8"))
         for file in sorted(config.WORKFLOWS_DIR.glob("*.json"))
     }
     found[LORA_WORKFLOW] = lora_workflow()
+    found[MULTIVIEW_WORKFLOW] = multiview_3d_workflow()
     return found
 
 
@@ -65,8 +93,33 @@ def workflow_nodes():
     return nodes
 
 
+def _declared_input_names(declared):
+    """Input names a node accepts, including expanded COMFY_DYNAMICCOMBO_V3 sub-inputs."""
+    names = set()
+
+    def _collect(section, prefix=""):
+        for key, spec in section.items():
+            full = f"{prefix}.{key}" if prefix else key
+            names.add(full)
+
+            if (
+                isinstance(spec, (list, tuple))
+                and len(spec) >= 2
+                and spec[0] == "COMFY_DYNAMICCOMBO_V3"
+                and isinstance(spec[1], dict)
+            ):
+                for option in spec[1].get("options", ()):
+                    sub_inputs = option.get("inputs", {})
+                    _collect(sub_inputs.get("required", {}), full)
+                    _collect(sub_inputs.get("optional", {}), full)
+
+    _collect(declared.get("required", {}))
+    _collect(declared.get("optional", {}))
+    return names
+
+
 def unknown_inputs(available):
-    """Inputs of every workflow (and of the LoRA one) that ComfyUI's node doesn't declare.
+    """Inputs of every workflow (and dynamic variants) that ComfyUI's node doesn't declare.
 
     Returns (workflow, "Node id: input") pairs. Connections and literals are checked alike:
     a renamed input is the way a ComfyUI update breaks a template.
@@ -79,7 +132,7 @@ def unknown_inputs(available):
                 continue
 
             declared = available[node["class_type"]]["input"]
-            names = {*declared.get("required", {}), *declared.get("optional", {})}
+            names = _declared_input_names(declared)
             wrong += [
                 (name, f"{node['class_type']} {key}: {item}")
                 for item in node.get("inputs", {})
@@ -89,14 +142,25 @@ def unknown_inputs(available):
     return wrong
 
 
-def install_nodes(base_dir):
-    """Nodos fijados y sus dependencias en `base_dir`. Devuelve la ruta de paquetes."""
+def install_nodes(base_dir, python=None):
+    """Nodos propios y fijados y sus dependencias en `base_dir`. Devuelve la ruta de paquetes."""
+    base_dir = Path(base_dir)
     packages = base_dir / "packages"
+    python = python or paths.find_venv_python(config.COMFY_DIR)
+    loaded = manifest.load()
+    torch = loaded.pytorch.get("cu130")
 
-    for pin in manifest.load().nodes.values():
+    status_src = config.data_path(config.STATUS_NODE)
+    status_dst = base_dir / "custom_nodes" / config.STATUS_NODE
+    status_dst.mkdir(parents=True, exist_ok=True)
+
+    for filename in comfyui.NODE_FILES:
+        shutil.copy2(status_src / filename, status_dst / filename)
+
+    for pin in loaded.nodes.values():
         archive = base_dir / f"{pin.name}.tar.gz"
         comfyui._download_archive(pin, archive)
-        extracted = base_dir / "extracted"
+        extracted = base_dir / f"extracted_{pin.name}"
 
         with tarfile.open(archive) as tar:
             tar.extractall(extracted, filter="data")
@@ -105,16 +169,24 @@ def install_nodes(base_dir):
         destination = base_dir / "custom_nodes" / pin.folder
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(top), str(destination))
+        extra_index = ()
+
+        if pin.use_torch_index and torch is not None and torch.index:
+            extra_index = ("--extra-index-url", torch.index, "--index-strategy", "unsafe-best-match")
+
         subprocess.run(
             [
                 "uv",
                 "pip",
                 "install",
                 "--quiet",
+                "--only-binary",
+                ":all:",
                 "--python",
-                str(paths.find_venv_python(config.COMFY_DIR)),
+                str(python),
                 "--target",
                 str(packages),
+                *extra_index,
                 *pin.packages,
             ],
             check=True,
@@ -143,7 +215,7 @@ def verify(source_dir, base_dir, python=None, log_file=None):
             f"({python}); set IMAGEHEARTH_COMFY_DIR."
         )
 
-    packages = install_nodes(base_dir)
+    packages = install_nodes(base_dir, python=python)
     port = free_port()
 
     with open(log_file, "ab") if log_file else contextlib.nullcontext() as log:

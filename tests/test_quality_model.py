@@ -123,7 +123,11 @@ def test_interactive_choice_shows_size_vram_license_and_recommendation(machine, 
     press(monkeypatch, "1" + " " + "\x1b[B" * 4 + " " + "\r" + "\r" + "1")
     setup_command.run(
         setup_args(
-            profile="quality", accept_licenses=False, non_interactive=False, fast_models="sdxl-turbo"
+            profile="quality",
+            accept_licenses=False,
+            non_interactive=False,
+            fast_models="sdxl-turbo",
+            models_3d="none",
         )
     )
     output = capsys.readouterr().out
@@ -142,7 +146,11 @@ def test_interactive_choice_ignores_unknown_keys(machine, monkeypatch):
     press(monkeypatch, "1xq9\r" "\r" "1")
     setup_command.run(
         setup_args(
-            profile="quality", accept_licenses=False, non_interactive=False, fast_models="sdxl-turbo"
+            profile="quality",
+            accept_licenses=False,
+            non_interactive=False,
+            fast_models="sdxl-turbo",
+            models_3d="none",
         )
     )
     records = InstallManifest.load(config.INSTALL_MANIFEST)
@@ -227,7 +235,11 @@ def test_interactive_switch_declined_changes_nothing(machine, monkeypatch, capsy
     press(monkeypatch, "\r" "0" "0\r")
     assert setup_command.run(
         setup_args(
-            profile="quality", quality_model="sdxl", non_interactive=False, fast_models="sdxl-turbo"
+            profile="quality",
+            quality_model="sdxl",
+            non_interactive=False,
+            fast_models="sdxl-turbo",
+            models_3d="none",
         )
     ) == 0
     output = capsys.readouterr().out
@@ -241,7 +253,11 @@ def test_interactive_switch_confirmed(machine, monkeypatch):
     press(monkeypatch, "\r" "1")
     setup_command.run(
         setup_args(
-            profile="quality", quality_model="sdxl", non_interactive=False, fast_models="sdxl-turbo"
+            profile="quality",
+            quality_model="sdxl",
+            non_interactive=False,
+            fast_models="sdxl-turbo",
+            models_3d="none",
         )
     )
     assert InstallManifest.load(config.INSTALL_MANIFEST).quality_model == "sdxl"
@@ -611,7 +627,7 @@ def test_status_lists_the_quality_models(machine, monkeypatch):
     assert all(item["fits_this_gpu"] for item in entries.values())
     assert result["installed_quality_model"] is None
     assert "models" in result["next_step"]
-    assert {"fast", "high", "edit"} == set(result["models"])
+    assert {"fast", "high", "edit", "3d"} == set(result["models"])
 
 
 def test_status_flags_what_does_not_fit_and_what_is_installed(machine, monkeypatch):

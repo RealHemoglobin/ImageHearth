@@ -1,6 +1,6 @@
 # Third-party notices
 
-Last reviewed: 2026-11-16. This is a summary, **not legal advice**: the linked licenses are what applies. No external legal review has been done.
+Last reviewed: 2026-12-23. This is a summary, **not legal advice**: the linked licenses are what applies. No external legal review has been done.
 
 **ImageHearth does not redistribute model weights.** You download them from their publishers and accept their terms yourself.
 
@@ -35,6 +35,15 @@ Last reviewed: 2026-11-16. This is a summary, **not legal advice**: the linked l
 | HiDream-I1 Full (fp8 and CLIP-L, CLIP-G and T5 encoders from `Comfy-Org/HiDream`; GGUF Q4_K_M from `city96/HiDream-I1-Full-gguf`) | [MIT](https://opensource.org/license/mit), as declared by `HiDream-ai/HiDream-I1-Full` | Yes | 2026-11-16 |
 | Llama 3.1 8B Instruct fp8 (`hidream_llama`, HiDream's fourth text encoder, from `Comfy-Org/HiDream`) | [Llama 3.1 Community License](https://www.llama.com/llama3_1/license/) (Meta). It is listed before downloading and accepted with the other licenses | **Yes, with conditions**: a separate license above 700 million monthly active users, the acceptable use policy, and showing "Built with Llama" if you redistribute it or what you make with it requires it | 2026-11-16 |
 | SDXL Turbo | [Stability AI Community License](https://huggingface.co/stabilityai/sdxl-turbo/blob/main/LICENSE.md) (updated 2024-07-05) | **Yes, with limits:** requires registering with Stability AI, and an enterprise license above USD 1M in annual revenue | 2026-10-31 |
+| TRELLIS.2 (`trellis-2` 3D model, bf16 and int8_convrot, plus shared shape and texture VAEs from `Comfy-Org/TRELLIS.2`) | [MIT](https://opensource.org/license/mit), as released by `microsoft/TRELLIS.2` and repackaged by `Comfy-Org/TRELLIS.2` (also uses Meta DINOv3 ViT-L/16 below) | **Yes** (subject to Meta DINOv3 terms for the vision encoder) | 2026-12-23 |
+| Pixal3D (`pixal3d` 3D model, bf16 and int8_convrot from `Comfy-Org/Pixal3D`) | [Pixal3D Non-Commercial / Research License](https://huggingface.co/Comfy-Org/Pixal3D) (also uses Meta DINOv3 and MoGe-2 below) | **No**: strictly restricted to **non-commercial and academic/research use** (both the model and its 3D outputs) | 2026-12-23 |
+| Meta DINOv3 ViT-L/16 (`dino_v3_vitlarge_patch16_lvd1689m_naf.safetensors` from `Comfy-Org/TRELLIS.2`, shared by `trellis-2` and `pixal3d`) | [DINOv3 License](https://ai.meta.com/resources/models-and-libraries/dinov3-license/) (Meta) | **Yes, with Meta DINOv3 conditions** when used with TRELLIS.2; **No** when used inside Pixal3D (governed by Pixal3D's non-commercial restriction) | 2026-12-23 |
+| MoGe-2 (`moge_2_vits_normal.safetensors` from `Comfy-Org/MoGe-2`, camera FoV/geometry estimator for `pixal3d`) | [MIT](https://opensource.org/license/mit), as declared by `Ruicheng/moge-2` and `Comfy-Org/MoGe-2` | Yes | 2026-12-23 |
+| BiRefNet (`birefnet.safetensors` from `Comfy-Org/BiRefNet`, shared foreground segmentation across all 3D workflows) | [MIT](https://opensource.org/license/mit), as declared by `ZhengPeng7/BiRefNet` | Yes | 2026-12-23 |
+| Stable Fast 3D (`sf3d` 3D model, `model.safetensors` from `cocktailpeanut/sf3d`, identical SHA-256 to `stabilityai/stable-fast-3d`) | [Stability AI Community License](https://huggingface.co/stabilityai/stable-fast-3d/blob/main/LICENSE.md) | **Yes, with limits:** free for research, non-commercial, and commercial use below USD 1M in annual revenue (register with Stability AI; enterprise license needed above USD 1M) | 2026-12-23 |
+| TripoSG (`triposg` 3D model, transformer, VAE and image encoder from `VAST-AI/TripoSG`) | [MIT](https://opensource.org/license/mit), as declared by `VAST-AI/TripoSG` | Yes | 2026-12-23 |
+| TripoSR (`triposr` 3D model, `model.ckpt` from `stabilityai/TripoSR`) | [MIT](https://opensource.org/license/mit), as declared by `stabilityai/TripoSR` | Yes | 2026-12-23 |
+| Hi3DGen (`hi3dgen` 3D model: `Stable-X/trellis-normal-v0-1`, `Stable-X/yoso-normal-v1-8-1` and `facebook/dinov2-with-registers-large`) | [MIT](https://opensource.org/license/mit) (`trellis-normal-v0-1`) and [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) (`yoso-normal-v1-8-1`, `dinov2-with-registers-large`) | Yes | 2026-12-23 |
 
 Notes:
 
@@ -45,13 +54,17 @@ Notes:
 - **FLUX.1 Schnell weights.** `imagehearth-mcp setup` downloads the fp8 diffusion model from `Kijai/flux-fp8`, a public repackaging of the Apache-2.0 release, so no Hugging Face token is needed.
 - **Style LoRAs.** They are optional, only for SDXL 1.0, and are downloaded from each author's repository at a fixed revision with a fixed SHA-256 (see `src/imagehearth_mcp/data/models.toml`); ImageHearth doesn't redistribute them. Only LoRAs whose repository declares CreativeML OpenRAIL-M or Apache-2.0 are offered, and the licenses of those you choose are listed before downloading. Their licenses are declared by their authors and weren't verified beyond the repository metadata. Which ones were tried and why the rest were left out: [`specs/2026-11-15-loras-sdxl/seleccion-loras.md`](specs/2026-11-15-loras-sdxl/seleccion-loras.md).
 - **SDXL Turbo metadata.** The Hugging Face metadata still says `sai-nc-community`, while the linked `LICENSE.md` is the Community License and allows limited commercial use. This summary follows `LICENSE.md`, the text the metadata itself links to.
+- **3D models (Phase 17).** **Pixal3D** is strictly non-commercial / research only, and ImageHearth surfaces an explicit mandatory notice in `setup`, `setup_status`, `list_workflows`, `doctor` and `create_3d` outputs whenever `pixal3d` is selected or executed. Commercial 3D options exist at every GPU level (`triposr`, `sf3d` under Stability AI Community License, `triposg`, `hi3dgen`, and `trellis-2`). `sf3d` weights are downloaded from `cocktailpeanut/sf3d` at a pinned commit and verified against the exact SHA-256 of `stabilityai/stable-fast-3d` (`model.safetensors`), remaining subject to the Stability AI Community License.
 
 ## Software
 
 | Component | License | How it's used | Commercial use | Reviewed |
 |---|---|---|---|---|
-| [ComfyUI](https://github.com/Comfy-Org/ComfyUI) | [GPL-3.0](https://github.com/Comfy-Org/ComfyUI/blob/master/LICENSE) | Separate program, reached over local HTTP. Not distributed here | Yes | 2026-10-31 |
+| [ComfyUI](https://github.com/Comfy-Org/ComfyUI) (`v0.49.0`) | [GPL-3.0](https://github.com/Comfy-Org/ComfyUI/blob/master/LICENSE) | Separate program, reached over local HTTP. Not distributed here | Yes | 2026-12-23 |
 | [ComfyUI-GGUF](https://github.com/city96/ComfyUI-GGUF) | [Apache-2.0](https://github.com/city96/ComfyUI-GGUF/blob/main/LICENSE) | ComfyUI node downloaded by setup for the `mac-*` profiles and for any GGUF precision (FLUX GGUF, Qwen-Image Q4_K_M and Q2_K, HiDream Q4_K_M, Qwen-Image-Edit Q4_K_M), with its `gguf`, `sentencepiece` and `protobuf` dependencies. Not distributed here | Yes | 2026-10-31 |
+| [ComfyUI-3D-rocm](https://github.com/TwelveNights/ComfyUI-3D-rocm) | [Apache-2.0](https://github.com/TwelveNights/ComfyUI-3D-rocm) | Pinned ComfyUI custom node downloaded by setup when `triposr` or `triposg` is installed (portable PyTorch TripoSR & TripoSG loaders without `nvcc`). Not distributed here | Yes | 2026-12-23 |
+| [ComfyUI-StableFast3D](https://github.com/AngmarX-dev/ComfyUI-StableFast3D) | [MIT](https://github.com/AngmarX-dev/ComfyUI-StableFast3D/blob/main/LICENSE) | Pinned ComfyUI custom node downloaded by setup when `sf3d` is installed, with prebuilt `gpytoolbox` and `pynanoinstantmeshes` wheels. Not distributed here | Yes | 2026-12-23 |
+| [ComfyUI-Hi3DGen](https://github.com/Stable-X/ComfyUI-Hi3DGen) | [MIT](https://github.com/Stable-X/ComfyUI-Hi3DGen) | Pinned ComfyUI custom node downloaded by setup on NVIDIA CUDA when `hi3dgen` is installed, with prebuilt `spconv-cu126`, `xformers` and `mslk` wheels. Not distributed here | Yes | 2026-12-23 |
 | [huggingface_hub](https://github.com/huggingface/huggingface_hub) | [Apache-2.0](https://github.com/huggingface/huggingface_hub/blob/main/LICENSE) | Direct dependency | Yes | 2026-10-31 |
 | [mcp](https://github.com/modelcontextprotocol/python-sdk) | [MIT](https://github.com/modelcontextprotocol/python-sdk/blob/main/LICENSE) | Direct dependency | Yes | 2026-10-31 |
 | [Pillow](https://github.com/python-pillow/Pillow) | [MIT-CMU](https://github.com/python-pillow/Pillow/blob/main/LICENSE) | Direct dependency | Yes | 2026-10-31 |

@@ -124,13 +124,13 @@ def check_gpu(detection, profile, torch, mode):
     elif platform.tier > 1 and platform.note:
         issues.append(Issue(WARNING, "gpu_experimental", platform.note))
 
-    if platform.supported and platform.index == "cpu" and profile.name != "fast":
+    if platform.supported and platform.index == "cpu" and profile.name not in ("fast", "3d"):
         issues.append(
             Issue(
                 ERROR,
                 "gpu_unsupported",
                 f"The {profile.name} profile needs a GPU. Without one, only "
-                "--profile fast works.",
+                "--profile fast or non-CUDA --only-3d models work.",
             )
         )
 

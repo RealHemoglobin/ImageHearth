@@ -17,7 +17,20 @@ from imagehearth_mcp.provisioner import ProvisionError
 
 NODE_FILES = ("__init__.py", "LICENSE")
 NODE_PIN_FILE = ".imagehearth-pin"
-MODEL_FOLDERS = ("checkpoints", "diffusion_models", "text_encoders", "vae")
+MODEL_FOLDERS = (
+    "checkpoints",
+    "diffusion_models",
+    "text_encoders",
+    "vae",
+    "loras",
+    "clip_vision",
+    "background_removal",
+    "geometry_estimation",
+    "diffusers",
+    "classifiers",
+    "triposr",
+    "triposg",
+)
 PARTIAL_SUFFIX = ".partial"
 EXTRA_PATHS_FILE = "extra_model_paths.yaml"
 # Lo que pertenece a la instalación y no a la versión de ComfyUI.
@@ -235,6 +248,7 @@ def install_custom_node(
     records,
     allowed=True,
     *,
+    torch=None,
     run=subprocess.run,
     fetch=_download_archive,
     which=shutil.which,
@@ -290,8 +304,23 @@ def install_custom_node(
             records.forget(partial)
             records.save()
 
+    extra_index = ()
+
+    if getattr(pin, "use_torch_index", False) and torch is not None and torch.index:
+        extra_index = ("--extra-index-url", torch.index, "--index-strategy", "unsafe-best-match")
+
     _run_uv(
-        [find_uv(which), "pip", "install", "--python", str(python), *pin.packages],
+        [
+            find_uv(which),
+            "pip",
+            "install",
+            "--only-binary",
+            ":all:",
+            "--python",
+            str(python),
+            *extra_index,
+            *pin.packages,
+        ],
         run,
     )
     return True

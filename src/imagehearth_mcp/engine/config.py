@@ -262,12 +262,18 @@ INTERNAL_WORKFLOWS = {
     "klein_4b_edit",
     "qwen_edit_2511",
     "qwen_edit_2511_gguf",
+    "triposr",
+    "sf3d",
+    "triposg",
+    "hi3dgen",
+    "trellis_2",
+    "pixal3d",
 }
 
 COMFY_LOG_MAX_BYTES = 10 * 1024 * 1024
 LOG_RETENTION_DAYS = 14
 
-# Nodo de ComfyUI que informa de los modelos cargados.
+# Nodo de ComfyUI que informa de los modelos cargados y exporta activos 3D.
 STATUS_NODE = "imagehearth_status"
 STATUS_ROUTE = "/imagehearth/status"
-STATUS_NODE_VERSION = 1
+STATUS_NODE_VERSION = 2

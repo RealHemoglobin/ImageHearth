@@ -1,0 +1,109 @@
+{
+  "1": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "%IMAGE%"
+    }
+  },
+  "2": {
+    "class_type": "InvertMask",
+    "inputs": {
+      "mask": [
+        "1",
+        1
+      ]
+    }
+  },
+  "3": {
+    "class_type": "LoadBackgroundRemovalModel",
+    "inputs": {
+      "bg_removal_name": "%BIREFNET%"
+    }
+  },
+  "4": {
+    "class_type": "RemoveBackground",
+    "inputs": {
+      "bg_removal_model": [
+        "3",
+        0
+      ],
+      "image": [
+        "1",
+        0
+      ],
+      "resolution": 1024
+    }
+  },
+  "5": {
+    "class_type": "ComfySwitchNode",
+    "inputs": {
+      "switch": "%REMOVEBG%",
+      "on_false": [
+        "2",
+        0
+      ],
+      "on_true": [
+        "4",
+        0
+      ]
+    }
+  },
+  "6": {
+    "class_type": "StableFast3DLocalLoader",
+    "inputs": {
+      "model_name": "%UNET%"
+    }
+  },
+  "7": {
+    "class_type": "StableFast3DLocalImageTo3D",
+    "inputs": {
+      "model": [
+        "6",
+        0
+      ],
+      "image": [
+        "1",
+        0
+      ],
+      "mask": [
+        "5",
+        0
+      ],
+      "foreground_ratio": 0.85,
+      "background_mode": "keep",
+      "texture_resolution": "%TEXRES%",
+      "remesh": "triangle",
+      "vertex_count": 10000
+    }
+  },
+  "8": {
+    "class_type": "ImageHearthToComfyMesh",
+    "inputs": {
+      "source": [
+        "7",
+        0
+      ]
+    }
+  },
+  "9": {
+    "class_type": "MeshSmoothNormals",
+    "inputs": {
+      "mesh": [
+        "8",
+        0
+      ],
+      "crease_angle": 180.0
+    }
+  },
+  "10": {
+    "class_type": "ImageHearthSave3D",
+    "inputs": {
+      "mesh": [
+        "9",
+        0
+      ],
+      "format": "%FORMAT%",
+      "filename_prefix": "%PREFIX%"
+    }
+  }
+}

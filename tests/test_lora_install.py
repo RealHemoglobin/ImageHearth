@@ -191,6 +191,7 @@ def interactive(**kwargs):
             "profile": None,
             "quality_model": None,
             "fast_models": "sdxl-turbo",
+            "models_3d": "none",
             "accept_licenses": False,
             "non_interactive": False,
             **kwargs,

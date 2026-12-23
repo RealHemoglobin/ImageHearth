@@ -63,6 +63,21 @@ def _build_parser():
         "klein-4b, qwen-image-edit.",
     )
     setup.add_argument(
+        "--3d-models",
+        dest="models_3d",
+        metavar="NAMES",
+        help="Models for 3D generation (optional in any profile, or alone with --only-3d): "
+        "a comma-separated list of name[:precision] (the first is the default), or none "
+        "to remove installed 3D models. Choose from: triposr, sf3d, triposg, hi3dgen, "
+        "trellis-2, pixal3d (filtered by CUDA support; pixal3d is non-commercial/research only).",
+    )
+    setup.add_argument(
+        "--only-3d",
+        action="store_true",
+        help="Install or update only ComfyUI and 3D models, skipping 2D profiles and "
+        "models (keeps any previously installed 2D models untouched).",
+    )
+    setup.add_argument(
         "--quality-model",
         metavar="NAME",
         help="Same as --quality-models with one model (kept from earlier versions).",

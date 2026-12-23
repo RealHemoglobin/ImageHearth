@@ -64,7 +64,7 @@ def _log_tail():
 
 def _downloaded_bytes(job, catalog, models_dir):
     """Lo ya descargado del perfil, contando los `.part` a medias."""
-    profile = catalog.profiles.get(job.get("profile"))
+    profile = catalog.profile_or_3d(job.get("profile"))
 
     if profile is None:
         return None
@@ -209,14 +209,39 @@ def status():
     catalog_models = {
         cap: [
             _model_entry(info, cap, model_set, models_dir, extra, catalog, vram)
-            for info in catalog.describe_catalog(cap, vram)
+            for info in catalog.describe_catalog(cap, vram, detection=detection)
         ]
         for cap in manifest.CAPABILITIES
     }
+    incompatible_3d = [
+        {
+            "name": model.name,
+            "title": model.title,
+            "requires_cuda": model.requires_cuda,
+            "reason": (
+                "Requires an NVIDIA GPU with CUDA."
+                if model.requires_cuda
+                else "Not supported on this platform."
+            ),
+        }
+        for model in catalog.catalog.values()
+        if "3d" in model.capabilities and not catalog.is_model_compatible(model, detection)
+    ]
 
     comfy_found = detect.is_comfy_dir(config.COMFY_DIR)
     job = _job_status(catalog, models_dir)
     install_folders = _install_folders(records)
+    has_2d_installed = any(p["installed"] for p in profiles)
+    has_3d_installed = bool(
+        model_set
+        and model_set.of("3d")
+        and all(
+            entry["installed"]
+            for entry in catalog_models["3d"]
+            if entry["name"] in {p.model for p in model_set.of("3d")}
+        )
+    )
+    has_any_installed = has_2d_installed or has_3d_installed
 
     return {
         "comfyui": {
@@ -230,11 +255,16 @@ def status():
                 and not records.is_owned(install.path)
             ],
         },
-        "gpu": {"name": gpu.name if gpu else None, "vram_mib": vram},
+        "gpu": {
+            "name": gpu.name if gpu else None,
+            "vram_mib": vram,
+            "cuda_supported": manifest.supports_cuda(detection),
+        },
         "disk_free_gb": round(detection.disk_free_bytes / 1e9, 1),
         "install_folder": install_folders,
         "profiles": profiles,
         "models": catalog_models,
+        "incompatible_3d_models": incompatible_3d,
         "quality_models": catalog_models["high"],
         "installed_models": _installed_listing(model_set),
         "loras": {
@@ -247,7 +277,13 @@ def status():
             else {"name": installed.name, "legacy": installed.legacy}
         ),
         "installation": job,
-        "next_step": _next_step(job, profiles, comfy_found),
+        "next_step": _next_step(
+            job,
+            has_any_installed,
+            comfy_found,
+            has_2d_installed=has_2d_installed,
+            has_3d_installed=has_3d_installed,
+        ),
     }
 
 
@@ -280,7 +316,14 @@ def _install_folders(records):
     }
 
 
-def _next_step(job, profiles, comfy_found):
+def _next_step(
+    job,
+    has_any_installed,
+    comfy_found,
+    *,
+    has_2d_installed=False,
+    has_3d_installed=False,
+):
     state = job.get("state")
 
     if state == RUNNING:
@@ -296,21 +339,23 @@ def _next_step(job, profiles, comfy_found):
             "and quality model to continue where it left off."
         )
 
-    if not any(p["installed"] for p in profiles) or not comfy_found:
+    if not has_any_installed or not comfy_found:
         return (
-            "Ask the user which profile to install and, for each capability the profile "
-            "has (fast, high = quality, edit), which models: models has, per capability, "
-            "each one's precisions with download size, measured seconds per image on this "
-            "GPU level, license, commercial use, whether it fits this GPU and which one is "
-            "recommended. They can pick several per capability and the first is the "
-            "default. State sizes, licenses and warnings (HiDream also needs the Llama "
-            "3.1 license). Also ask whether they want ComfyUI and the models in another "
-            "folder or disk (install_folder has the usual one and the disks found, with "
-            "free space): the models take tens of GB. If they choose sdxl, ask whether "
-            "they want style LoRAs and which (loras has size and license of each). Then "
-            "call setup_start with fast_models, quality_models and edit_models as "
-            "name or name:precision, and install_dir and loras if they chose them. "
-            "Some editing models, like FLUX Kontext, are non-commercial."
+            "Ask the user which profile to install (fast, quality, full, or only_3d=true "
+            "for 3D only) and which models per capability (fast, high = quality, edit, and "
+            "optional 3d): models lists hardware-compatible choices with download size, "
+            "measured seconds, license, commercial use, license_notice (note Pixal3D is "
+            "strictly non-commercial/research only), GPU fit and recommendation. Also ask "
+            "whether they want another folder in install_dir (models take tens of GB), and "
+            "style LoRAs if they chose sdxl. Wait for their explicit consent before calling "
+            "setup_start."
+        )
+
+    if has_3d_installed:
+        return (
+            "Installed. Use create_image or create_3d."
+            if has_2d_installed
+            else "Installed. Use create_3d."
         )
 
     return "Installed. Use create_image."
@@ -352,7 +397,7 @@ def _model_entry(info, capability, model_set, models_dir, extra, catalog, vram=0
         )
 
     best = next((p for p in precisions if p["recommended"]), precisions[0])
-    return {
+    entry = {
         "name": info["name"],
         "title": info["title"],
         "download_gb": best["download_gb"],
@@ -372,6 +417,18 @@ def _model_entry(info, capability, model_set, models_dir, extra, catalog, vram=0
         "default": bool(have and model_set.default(capability) == have),
         "precisions": precisions,
     }
+
+    if info.get("license_notice"):
+        entry["license_notice"] = info["license_notice"]
+
+    if capability == "3d":
+        entry["requires_cuda"] = info["requires_cuda"]
+        entry["output_type"] = info["output_type"]
+        entry["multiview"] = info["multiview"]
+        entry["max_references"] = info["max_references"]
+        entry["formats"] = info["formats"]
+
+    return entry
 
 
 def _load_records():
@@ -421,34 +478,46 @@ def _validate_loras(loras, catalog, target):
     return names
 
 
-def _model_lists(fast_models, quality_models, edit_models, quality_model):
+def _model_lists(fast_models, quality_models, edit_models, quality_model, models_3d=None):
     """The lists as {capability: [name[:precision]]}; only the ones asked for."""
-    lists = {"fast": fast_models, "high": quality_models, "edit": edit_models}
+    lists = {
+        "fast": fast_models,
+        "high": quality_models,
+        "edit": edit_models,
+        "3d": models_3d,
+    }
 
     if quality_model and not quality_models:
         lists["high"] = [quality_model]
 
     found = {}
+    param_names = {
+        "fast": "fast_models",
+        "high": "quality_models",
+        "edit": "edit_models",
+        "3d": "models_3d",
+    }
 
     for capability, texts in lists.items():
         if texts is None:
             continue
 
         if isinstance(texts, str) or not all(isinstance(text, str) for text in texts):
-            name = {"fast": "fast_models", "high": "quality_models", "edit": "edit_models"}[capability]
             raise ValueError(
-                f"{name} must be a list of model names from setup_status, as name or "
-                "name:precision."
+                f"{param_names[capability]} must be a list of model names from setup_status, "
+                "as name or name:precision."
             )
 
-        if texts:
-            found[capability] = [text.strip() for text in texts if text.strip()]
+        cleaned = [text.strip() for text in texts if text.strip()]
+
+        if cleaned:
+            found[capability] = cleaned
 
     return found
 
 
-def _target(catalog, base, lists, records, vram):
-    """(old set, target set, resolved profile) after this request, or ValueError."""
+def _target(catalog, base, lists, records, vram, detection=None):
+    """(old set, request, target set, resolved profile) after this request, or ValueError."""
     from types import SimpleNamespace
 
     from imagehearth_mcp.provisioner import setup as setup_command
@@ -459,14 +528,19 @@ def _target(catalog, base, lists, records, vram):
         fast_models=lists.get("fast"),
         quality_models=lists.get("high"),
         edit_models=lists.get("edit"),
+        models_3d=lists.get("3d"),
         quality_model=None,
         variant=None,
     )
 
     try:
-        request = setup_command.requested_models(args, catalog, base, vram, old)
-        effective = catalog.profiles[setup_command._higher_profile(records.profile, base.name)]
-        target = selection.target_set(catalog, effective, old, request, vram)
+        request = setup_command.requested_models(
+            args, catalog, base, vram, old, detection=detection
+        )
+        effective = catalog.profile_or_3d(setup_command._higher_profile(records.profile, base.name))
+        target = selection.target_set(
+            catalog, effective, old, request, vram, detection=detection
+        )
         profile = catalog.build_set(selection.profile_for(catalog, effective, target), target)
     except ProvisionError as error:
         raise ValueError(f"Nothing was started: {error}") from error
@@ -474,7 +548,7 @@ def _target(catalog, base, lists, records, vram):
     return old, request, target, profile
 
 
-def _validate(profile, accept_licenses, existing_comfyui, install_dir=""):
+def _validate(profile, accept_licenses, existing_comfyui, install_dir="", only_3d=False):
     if accept_licenses is not True:
         raise ValueError(
             "Nothing was started: the user has not accepted the licenses. Show them "
@@ -484,17 +558,29 @@ def _validate(profile, accept_licenses, existing_comfyui, install_dir=""):
     system = sys.platform.replace("win32", "windows")
     available = manifest.load().profiles_for(system)
 
-    if profile not in available:
-        raise ValueError(
-            f"Unknown profile {profile!r} on this system. "
-            f"Choose one of: {', '.join(available)}."
-        )
+    if only_3d:
+        if profile not in ("", "3d"):
+            raise ValueError(
+                'only_3d=True cannot be combined with a 2D profile: pass profile="3d" (or "").'
+            )
 
-    if _is_experimental(profile, system):
-        raise ValueError(
-            f"The {profile} profile is experimental and can't be installed from an "
-            "agent. The user can run `imagehearth-mcp setup --experimental` themselves."
-        )
+        if system == "darwin":
+            raise ValueError("3D generation is not supported on macOS.")
+    else:
+        if profile == "3d":
+            raise ValueError('For a 3D-only installation, pass only_3d=True with profile="3d".')
+
+        if profile not in available:
+            raise ValueError(
+                f"Unknown profile {profile!r} on this system. "
+                f"Choose one of: {', '.join(available)}."
+            )
+
+        if _is_experimental(profile, system):
+            raise ValueError(
+                f"The {profile} profile is experimental and can't be installed from an "
+                "agent. The user can run `imagehearth-mcp setup --experimental` themselves."
+            )
 
     if existing_comfyui and not detect.is_comfy_dir(Path(existing_comfyui).expanduser()):
         raise ValueError(f"{existing_comfyui} does not look like a ComfyUI folder.")
@@ -547,8 +633,15 @@ def _folder_issues(install_dir, catalog, profile, detection):
 
 
 def _spawn(
-    profile, existing_comfyui, quality_models="", install_dir="", loras="", fast_models="",
+    profile,
+    existing_comfyui,
+    quality_models="",
+    install_dir="",
+    loras="",
+    fast_models="",
     edit_models="",
+    models_3d="",
+    only_3d="",
 ):
     command = [
         sys.executable,
@@ -561,7 +654,12 @@ def _spawn(
         loras,
         fast_models,
         edit_models,
+        models_3d,
+        only_3d,
     ]
+
+    while len(command) > 5 and not command[-1]:
+        command.pop()
 
     config.SETUP_JOB_LOG.parent.mkdir(parents=True, exist_ok=True)
 
@@ -585,24 +683,41 @@ def start(
     fast_models=None,
     quality_models=None,
     edit_models=None,
+    models_3d=None,
+    only_3d=False,
 ):
-    _validate(profile, accept_licenses, existing_comfyui, install_dir)
+    _validate(profile, accept_licenses, existing_comfyui, install_dir, only_3d=only_3d)
     catalog = manifest.load()
     detection = detect.detect(disk_path=config.DATA_DIR, extra_paths=[config.COMFY_DIR])
     gpu = detection.primary_gpu
     vram = gpu.vram_mib if gpu else 0
-    base = catalog.profiles[profile]
+    base = manifest.ONLY_3D_PROFILE if only_3d else catalog.profiles[profile]
+    effective_profile_name = resolved_profile_name = base.name
     records = _load_records()
-    lists = _model_lists(fast_models, quality_models, edit_models, quality_model)
+
+    if only_3d and any((fast_models, quality_models, edit_models, quality_model, loras)):
+        raise ValueError(
+            "only_3d=True cannot be combined with fast_models, quality_models, edit_models "
+            "or loras."
+        )
+
+    lists = _model_lists(fast_models, quality_models, edit_models, quality_model, models_3d)
 
     for capability in lists:
-        if capability not in base.capabilities:
+        if (
+            capability not in base.capabilities
+            and capability not in manifest.OPTIONAL_CAPABILITIES
+        ):
             raise ValueError(
-                f"The {profile} profile has no {capability} models: leave that list empty "
+                f"The {base.name} profile has no {capability} models: leave that list empty "
                 "or choose a profile that has them."
             )
 
-    old, request, target, resolved = _target(catalog, base, lists, records, vram)
+    old, request, target, resolved = _target(
+        catalog, base, lists, records, vram, detection=detection
+    )
+    resolved_profile_name = resolved.name
+    effective_profile_name = "3d" if only_3d else profile
     lora_names = _validate_loras(loras, catalog, target)
     warnings = []
     replaces = []
@@ -659,13 +774,15 @@ def start(
             )
 
         arguments = [
-            profile,
+            effective_profile_name,
             existing_comfyui,
             ",".join(lists.get("high", ())),
             install_dir,
             ",".join(lora_names or ()),
             ",".join(lists.get("fast", ())),
             ",".join(lists.get("edit", ())),
+            ",".join(lists.get("3d", ())),
+            "1" if only_3d else "",
         ]
 
         # Trailing empty values are left out: the process reads them back as empty.
@@ -675,7 +792,7 @@ def start(
         process = _spawn(*arguments)
         _write_job(
             state=RUNNING,
-            profile=profile,
+            profile=resolved_profile_name,
             quality_model=default_high.model if default_high else "",
             models={cap: [str(pick) for pick in target.of(cap)] for cap in manifest.CAPABILITIES if target.of(cap)},
             defaults={cap: target.default(cap).model for cap in manifest.CAPABILITIES if target.of(cap)},
@@ -690,7 +807,7 @@ def start(
 
     result = {
         "state": RUNNING,
-        "profile": profile,
+        "profile": resolved_profile_name,
         "quality_model": default_high.model if default_high else None,
         "models": {
             cap: [str(pick) for pick in target.of(cap)]
@@ -703,6 +820,15 @@ def start(
         "pid": process.pid,
         "next_step": "Follow it with setup_status. It continues if you disconnect.",
     }
+
+    notices = [
+        f"{catalog.catalog[pick.model].title}: {catalog.catalog[pick.model].license_notice}"
+        for _cap, pick in target.all()
+        if catalog.catalog[pick.model].license_notice
+    ]
+
+    if notices:
+        result["license_notices"] = list(dict.fromkeys(notices))
 
     if warnings:
         result["warning"] = " ".join(warnings)
@@ -726,18 +852,30 @@ def start(
 
 
 def _args(
-    profile, existing_comfyui, quality_models="", install_dir="", loras="", fast_models="",
+    profile,
+    existing_comfyui,
+    quality_models="",
+    install_dir="",
+    loras="",
+    fast_models="",
     edit_models="",
+    models_3d="",
+    only_3d="",
 ):
     from imagehearth_mcp.cli import _build_parser
 
-    argv = ["setup", "--profile", profile, "--accept-licenses", "--non-interactive"]
+    if only_3d or profile == "3d":
+        argv = ["setup", "--only-3d", "--accept-licenses", "--non-interactive"]
+    else:
+        argv = ["setup", "--profile", profile, "--accept-licenses", "--non-interactive"]
+
     given = False
 
     for flag, value in (
         ("--fast-models", fast_models),
         ("--quality-models", quality_models),
         ("--edit-models", edit_models),
+        ("--3d-models", models_3d),
     ):
         if value:
             argv += [flag, value]
@@ -765,13 +903,31 @@ def main(argv):
     from imagehearth_mcp.engine.errors import ConfigError
     from imagehearth_mcp.provisioner.setup import run
 
-    profile, existing, quality_models, install_dir, loras, fast_models, edit_models = (
-        [*argv, "", "", "", "", "", ""]
-    )[:7]
+    (
+        profile,
+        existing,
+        quality_models,
+        install_dir,
+        loras,
+        fast_models,
+        edit_models,
+        models_3d,
+        only_3d,
+    ) = ([*argv, "", "", "", "", "", "", "", "", ""])[:9]
 
     try:
         code = run(
-            _args(profile, existing, quality_models, install_dir, loras, fast_models, edit_models)
+            _args(
+                profile,
+                existing,
+                quality_models,
+                install_dir,
+                loras,
+                fast_models,
+                edit_models,
+                models_3d,
+                only_3d,
+            )
         )
     except (ProvisionError, ConfigError) as error:
         print(f"Error: {error}", flush=True)

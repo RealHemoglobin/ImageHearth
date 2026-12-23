@@ -1,6 +1,6 @@
 # ImageHearth
 
-**Dale a cualquier agente de IA la capacidad de generar y editar imágenes en tu propio PC.** Sin suscripciones ni nube: tus prompts e imágenes se quedan en tu equipo.
+**Dale a cualquier agente de IA la capacidad de generar y editar imágenes 2D y modelos 3D en tu propio PC.** Sin suscripciones ni nube: tus prompts, imágenes y activos 3D se quedan en tu equipo.
 
 ImageHearth es un servidor [MCP](https://modelcontextprotocol.io) que conecta agentes como Claude Code o Codex con [ComfyUI](https://github.com/Comfy-Org/ComfyUI).
 
@@ -25,6 +25,8 @@ irm https://raw.githubusercontent.com/RealHemoglobin/ImageHearth/main/install.ps
 - *"Cambia el fondo de `foto.png` por una montaña nevada"*: el modelo de edición que instalaste (FLUX.2 Klein 4B, Qwen-Image-Edit o FLUX Kontext).
 - *"Hazlo con Chroma"* / *"usa el modelo Klein"*: con varios modelos instalados, el agente puede elegir uno por su nombre.
 - *"Combina estas tres fotos en una sola escena"*: hasta seis imágenes de referencia.
+- *"Convierte `silla.png` en un modelo 3D GLB"* (o pasa hasta 4 vistas del mismo objeto a `trellis-2`): recorte automático de fondo con BiRefNet, limpieza nativa de malla y exportación a `glb`, `obj` o `fbx` con `create_3d`.
+- *"Crea un modelo 3D de un cofre del tesoro de madera tallada en FBX"*: genera primero una imagen de referencia 2D encuadrada para 3D con tu modelo de calidad (admitiendo LoRAs de estilo en SDXL 1.0), libera la VRAM 2D en caché y reconstruye la malla 3D en una única sesión de GPU.
 
 ### Varias imágenes a la vez
 
@@ -119,7 +121,7 @@ Sin Git, descarga el ZIP desde GitHub y ejecuta el mismo script dentro de la car
 **Lo más avanzado: a mano.** Con [uv](https://docs.astral.sh/uv/getting-started/installation/) instalado:
 
 ```bash
-uv tool install --python 3.13 imagehearth-mcp==1.0.1
+uv tool install --python 3.13 imagehearth-mcp==1.1.0
 imagehearth-mcp setup
 imagehearth-mcp connect --detect
 ```
@@ -138,9 +140,10 @@ Setup detecta tu hardware y cualquier ComfyUI existente, propone un perfil y mue
 
 | Perfil | Qué incluye |
 |---|---|
-| `fast` | Generación rápida: uno o más modelos **rápidos** |
-| `quality` | `fast` + uno o más modelos de generación de **alta calidad** |
-| `full` | `quality` + uno o más modelos de **edición** |
+| `fast` | Generación rápida: uno o más modelos **rápidos** (más modelos **3D** opcionales) |
+| `quality` | `fast` + uno o más modelos de generación de **alta calidad** (más modelos **3D** opcionales) |
+| `full` | `quality` + uno o más modelos de **edición** (más modelos **3D** opcionales) |
+| `--only-3d` | Solo generación **3D**: ComfyUI + uno o más modelos **3D**, sin descargar modelos 2D |
 
 La descarga depende de los modelos que elijas: desde unos 7 GB (solo SDXL Turbo) hasta bastante más de 100 GB con varios grandes. Setup muestra el total, lo que ya está y el espacio libre antes de pedirte que aceptes nada.
 
@@ -176,17 +179,26 @@ Los tiempos son segundos por imagen de 1024x1024 con el modelo ya cargado, medid
 | FLUX.2 Klein 4B | `klein-4b` | bf16 | 16,1 GB | 2,5 s | 2,5 s | 2,5 s | 2,5 s | Apache-2.0 | Sí |
 | Qwen-Image-Edit-2511 | `qwen-image-edit` | Q4_K_M | 22,5 GB | 173 s | 140 s | 137 s | 137 s | Apache-2.0 | Sí |
 | Qwen-Image-Edit-2511 | `qwen-image-edit` | fp8 | 30,2 GB | 120,8 s* | 112,5 s* | 112,9 s | 112,9 s | Apache-2.0 | Sí |
+| **3D** | | | | | | | | | |
+| TripoSR (color por vértice) | `triposr` | fp32 | 2,1 GB | 2,0 s | 2,0 s | 2,4 s | 2,4 s | MIT | Sí |
+| Stable Fast 3D (PBR) | `sf3d` | fp16 | 4,5 GB | 1,6 s | 2,1 s | 2,1 s | 2,1 s | [Stability AI Community](https://huggingface.co/stabilityai/stable-fast-3d/blob/main/LICENSE.md) | Con registro; licencia por encima de 1 M USD al año |
+| TripoSG (solo geometría) | `triposg` | fp16 | 8,4 GB | 8,3 s | 8,4 s | 8,9 s | 8,9 s | MIT | Sí |
+| Hi3DGen (solo geometría, CUDA) | `hi3dgen` | fp16 | 6,9 GB | 10,1 s* | 10,3 s | 12,3 s | 12,3 s | MIT + Apache-2.0 | Sí |
+| TRELLIS.2 (PBR, multivista, CUDA) | `trellis-2` | int8 | 9,0 GB | 49,5 s* | 51,2 s | 51,3 s | 51,3 s | MIT + [Meta DINOv3](https://ai.meta.com/resources/models-and-libraries/dinov3-license/) | Sí (condiciones de DINOv3) |
+| TRELLIS.2 (PBR, multivista, CUDA) | `trellis-2` | bf16 | 14,0 GB | 131,7 s* | 69,0 s* | 62,1 s | 62,1 s | MIT + Meta DINOv3 | Sí (condiciones de DINOv3) |
+| Pixal3D (PBR, CUDA) | `pixal3d` | int8 | 10,0 GB | 52,0 s* | 45,1 s | 44,2 s | 44,2 s | [Pixal3D Non-Commercial](https://huggingface.co/Comfy-Org/Pixal3D) | **No** (solo uso no comercial / investigación) |
+| Pixal3D (PBR, CUDA) | `pixal3d` | bf16 | 15,4 GB | 70,0 s* | 53,8 s* | 54,1 s | 54,1 s | Pixal3D Non-Commercial | **No** (solo uso no comercial / investigación) |
 
 Los tamaños de descarga incluyen el codificador de texto y el VAE, que varios modelos comparten (se descargan una sola vez). Las precisiones sin medir no se ofrecen: HiDream fp16 y Qwen-Image-Edit bf16.
 
 **Recomendado para cada nivel de memoria de GPU** (marcado y preseleccionado, pero puedes elegir cualquier otro):
 
-| Memoria de GPU | Rápido | Calidad | Edición |
-|---|---|---|---|
-| 8 GB | FLUX.2 Klein 4B | Chroma1-HD fp8 | FLUX.2 Klein 4B |
-| 16 GB | Z-Image-Turbo bf16 | Qwen-Image Q4_K_M | FLUX.2 Klein 4B |
-| 24 GB | Z-Image-Turbo bf16 | Qwen-Image fp8 | Qwen-Image-Edit fp8 |
-| 32 GB o más | Z-Image-Turbo bf16 | Qwen-Image fp8 | Qwen-Image-Edit fp8 |
+| Memoria de GPU | Rápido | Calidad | Edición | 3D (opcional / `--only-3d`) |
+|---|---|---|---|---|
+| 8 GB | FLUX.2 Klein 4B | Chroma1-HD fp8 | FLUX.2 Klein 4B | Stable Fast 3D fp16 |
+| 16 GB | Z-Image-Turbo bf16 | Qwen-Image Q4_K_M | FLUX.2 Klein 4B | TRELLIS.2 int8 (SF3D sin CUDA) |
+| 24 GB | Z-Image-Turbo bf16 | Qwen-Image fp8 | Qwen-Image-Edit fp8 | TRELLIS.2 bf16 (SF3D sin CUDA) |
+| 32 GB o más | Z-Image-Turbo bf16 | Qwen-Image fp8 | Qwen-Image-Edit fp8 | TRELLIS.2 bf16 (SF3D sin CUDA) |
 
 Todas las recomendaciones tienen una licencia que permite el uso comercial, y existe una instalación completa con generación y edición bajo esas licencias en cada nivel.
 
@@ -240,10 +252,22 @@ Cada una se eligió tras medirla en la RTX 4090 contra el mismo texto sin la LoR
 
 Puedes empezar con `fast` y ejecutar `setup --profile full` más adelante: lo que ya está no se vuelve a descargar. ImageHearth solo ofrece lo instalado: `list_workflows` lo muestra, un `setup` posterior se nota sin reiniciar nada, y pedir algo que falta da un error con el comando de `setup` exacto, nunca otro modelo en su lugar.
 
+#### Generación 3D (`create_3d`)
+
+`setup` interactivo añade al final un paso opcional de **modelos 3D** (vacío por defecto en una instalación 2D nueva para no añadir gigabytes extra a quien solo busca imágenes). También puedes instalar **únicamente modelos 3D** sin modelos 2D (`imagehearth-mcp setup --only-3d --3d-models sf3d,trellis-2`), añadir modelos 3D a una instalación 2D existente (`--3d-models sf3d`) o desinstalarlos más adelante (`--3d-models none --yes`). Los pesos compartidos (BiRefNet entre todos los modelos 3D, y Meta DINOv3 + VAEs de forma/textura entre TRELLIS.2 y Pixal3D) se descargan una sola vez y se conservan mientras algún modelo instalado los use. Todas las dependencias de nodos personalizados se instalan con ruedas precompiladas mediante `uv`, sin exigir compilador CUDA (`nvcc`) ni Visual Studio Build Tools.
+
+- **Filtrado por hardware y CUDA.** `trellis-2`, `pixal3d` y `hi3dgen` exigen NVIDIA CUDA (`cu130`/`cu126`) y solo se ofrecen cuando se detecta una GPU NVIDIA con CUDA; en sistemas AMD, Intel o solo CPU únicamente se ofrecen `sf3d`, `triposg` y `triposr` (en macOS no se ofrece generación 3D).
+- **Avisos obligatorios de licencia.** **Pixal3D (`pixal3d`) está estrictamente restringido a uso no comercial e investigación académica** (tanto el modelo como sus salidas 3D): `setup`, `setup_status`, `list_workflows`, `doctor` y `create_3d` muestran un aviso explícito obligatorio cada vez que se selecciona o se ejecuta. **Stable Fast 3D (`sf3d`)** usa la *Stability AI Community License* (gratis para investigación, uso no comercial y uso comercial por debajo de 1 M USD/año de ingresos con registro). `trellis-2`, `triposg`, `triposr` y `hi3dgen` usan licencias permisivas MIT / Apache-2.0.
+- **Dos flujos en `create_3d` (guardados en `~/Pictures/ImageHearth/`):**
+  - **Imagen a 3D directo (`image_paths`):** pasa una imagen (los 6 modelos, incluso en instalaciones `--only-3d` sin modelos 2D) o hasta 4 vistas del **mismo** objeto en `image_paths` para `trellis-2`. Las imágenes sin canal alfa limpio se recortan automáticamente con **BiRefNet**.
+  - **Texto a 3D (`prompt` sin `image_paths`):** en una **única sesión de GPU** (descargando y restaurando modelos de lenguaje locales como Ollama una sola vez), ImageHearth genera una imagen de referencia 2D en vista 3/4 limpia con tu modelo `quality` (admitiendo `loras` de estilo en SDXL 1.0 como `3d-render` o `clay-animation`), libera en ComfyUI la VRAM 2D en caché y reconstruye la malla 3D, devolviendo la ruta `.glb`/`.obj`/`.fbx` en la primera línea y `REFERENCE_IMAGE: /ruta.png` en la segunda.
+- **Formatos de exportación (`format`):** `glb` (predeterminado, un único archivo binario con texturas PBR o color por vértice), `obj` (escribe `.obj` + `.mtl` + mapas PNG cuando lleva textura) y `fbx` binario (7.4, con geometría, normales, UVs y texturas PNG incrustadas). Todos los flujos aplican la limpieza nativa de malla de ComfyUI (*Fill Holes*, *Remesh*, *Decimate*, *Smooth Normals*) antes de exportar.
+
 | Opción | Uso |
 |---|---|
 | `--profile fast\|quality\|full` | Elige el perfil sin preguntar. En macOS: `mac-fast\|mac-quality\|mac-full` |
-| `--fast-models`, `--quality-models`, `--edit-models` | Modelos de cada capacidad, como `nombre[:precisión],...`; el primero es el predeterminado. Sin ellas, una instalación nueva usa los recomendados y una existente conserva los suyos. `--quality-model NOMBRE` es la forma antigua |
+| `--only-3d` | Instala o actualiza únicamente ComfyUI y modelos 3D, sin descargar ni borrar modelos 2D |
+| `--fast-models`, `--quality-models`, `--edit-models`, `--3d-models` | Modelos de cada capacidad, como `nombre[:precisión],...`; el primero es el predeterminado (`--3d-models none` quita los modelos 3D instalados). Sin ellas, una instalación nueva usa los recomendados y una existente conserva los suyos. `--quality-model NOMBRE` es la forma antigua |
 | `--loras NOMBRES` | LoRAs de estilo para SDXL 1.0: nombres separados por comas, `all` o `none`. En una instalación existente fija el conjunto (descarga las que faltan y borra las demás). Sin ella no cambia nada |
 | `--variant fp8\|gguf` | Precisión de los modelos que no indican una con `nombre:precisión`, donde la tengan, en vez de la recomendada |
 | `--yes` | Confirma el cambio de modelo de calidad sin preguntar |
@@ -361,6 +385,9 @@ Los modelos no forman parte de este proyecto y tienen sus propias condiciones. *
 | Z-Image-Turbo, FLUX.2 Klein 4B, Chroma1-HD, Qwen-Image, Qwen-Image-Edit, FLUX.1 Schnell | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) | Permisiva: uso comercial permitido |
 | HiDream-I1 Full | [MIT](https://opensource.org/license/mit) | Permisiva. Su codificador de texto es Llama 3.1 (fila siguiente) |
 | Llama 3.1 8B (codificador de texto de HiDream) | [Llama 3.1 Community](https://www.llama.com/llama3_1/license/) | Uso comercial con condiciones; muestra «Built with Llama» si lo redistribuyes |
+| Pixal3D (`pixal3d`) | [Pixal3D Non-Commercial](https://huggingface.co/Comfy-Org/Pixal3D) | **Solo uso no comercial / investigación académica** (modelo y salidas 3D) |
+| Stable Fast 3D (`sf3d`) | [Stability AI Community](https://huggingface.co/stabilityai/stable-fast-3d/blob/main/LICENSE.md) | Uso comercial gratuito por debajo de 1 M USD/año de ingresos (con registro) |
+| TRELLIS.2 (`trellis-2`), TripoSG (`triposg`), TripoSR (`triposr`), Hi3DGen (`hi3dgen`), BiRefNet, MoGe-2 | [MIT](https://opensource.org/license/mit) / [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) | Permisivas: uso comercial permitido (`trellis-2` usa además [Meta DINOv3](https://ai.meta.com/resources/models-and-libraries/dinov3-license/)) |
 
 ## Desarrollo
 

@@ -164,6 +164,13 @@ class PackageData(unittest.TestCase):
                 "hidream_full_gguf.json",
                 "qwen_edit_2511.json",
                 "qwen_edit_2511_gguf.json",
+                # Phase 17.
+                "triposr.json",
+                "sf3d.json",
+                "triposg.json",
+                "hi3dgen.json",
+                "trellis_2.json",
+                "pixal3d.json",
             },
         )
 

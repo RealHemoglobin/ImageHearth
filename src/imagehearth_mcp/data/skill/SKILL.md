@@ -1,21 +1,25 @@
 ---
 name: imagehearth
-description: Generate, edit and compose images using the centralized ImageHearth MCP service. Use for all image creation and editing tasks.
+description: Generate, edit and compose 2D images and 3D models using the centralized ImageHearth MCP service. Use for all image and 3D creation tasks.
 ---
 
 # ImageHearth
 
 ## Purpose
 
-ImageHearth is the centralized image generation and editing engine shared by all AI agents.
+ImageHearth is the centralized 2D image and 3D model generation engine shared by all AI agents.
 
-It uses ComfyUI as the image generation backend, with models of three kinds ("capabilities"). The user installs one or more of each, and one of them is the default:
+It uses ComfyUI as the local backend, with models across four capabilities. The user installs one or more of each, and one of them is the default:
 
 - **Fast** (`quality="fast"`): SDXL Turbo, Z-Image-Turbo or FLUX.2 Klein 4B. Seconds per image.
 - **High quality** (`quality="high"`): SDXL 1.0 (takes negative prompts and LoRAs), FLUX Dev (non-commercial), FLUX Schnell, Chroma1-HD, Qwen-Image (good at text in images) or HiDream-I1 Full.
-- **Editing** (`image_paths`): FLUX.2 Klein 4B (seconds, one reference), Qwen-Image-Edit (minutes, one reference, changes more than asked) or FLUX Kontext (non-commercial, up to six references).
+- **Editing** (`image_paths` in `create_image`): FLUX.2 Klein 4B (seconds, one reference), Qwen-Image-Edit (minutes, one reference) or FLUX Kontext (non-commercial, up to six references).
+- **3D** (`create_3d`, formats `glb`, `obj`, `fbx`):
+  - **PBR textured:** `trellis-2` (MIT + DINOv3, CUDA, monovista o multivista hasta 4 vistas), `pixal3d` (**non-commercial / research only**, CUDA, pixel-aligned PBR), `sf3d` (Stability AI Community License, delighting + PBR rápido desde 8 GB).
+  - **Vertex color / basic texture:** `triposr` (MIT, ultraligero desde 6–8 GB).
+  - **Clean geometry only (untextured):** `triposg` (MIT, desde 8 GB) y `hi3dgen` (MIT, CUDA, normal-bridging de alta fidelidad geométrica desde 10–12 GB).
 
-What is available depends on the profile the user installed: `fast` has only the fast models, `quality` adds the quality ones and `full` adds editing. `list_workflows` shows the installed models and which one is the default of each capability. Changing the set is `imagehearth-mcp setup --fast-models ... --quality-models ... --edit-models ...` (names with an optional `:precision`), or `setup_start` with `fast_models`, `quality_models` and `edit_models`: a list fixes the set of that capability, so tell the user what it replaces.
+What is available depends on what the user installed: `fast`, `quality` and `full` cover 2D (with optional `--3d-models`), and `--only-3d` installs only ComfyUI and 3D models. `list_workflows` shows every installed model, its capability, default status, license and 3D metadata (`output_type`, `multiview`, `max_references`, `formats`, `license_notice`).
 
 - A centralized orchestration layer for GPU memory management.
 - MCP as the agent-independent interface.
@@ -181,6 +185,26 @@ The result has one line per item, in the order you gave:
 - If the engine stops or the request is cancelled, the items not run say `ERROR: not attempted` or `ERROR: cancelled`; the finished ones are kept.
 - Tell the user every path.
 
+## 3D generation tool: create_3d
+
+Use `create_3d` whenever the user wants a 3D model, mesh or asset (`.glb`, `.obj` or `.fbx`). Each call produces **one** 3D asset and uses the same background job mechanism (`RUNNING:` -> `get_image_job`, `cancel_image_job`) as `create_image`.
+
+Parameters:
+
+- `prompt` (string, optional): Text description for concatenated text-to-3D (`quality` 2D -> intermediate ComfyUI VRAM release -> 3D in a single GPU session). Leave empty when passing `image_paths`.
+- `image_paths` (array of strings, optional): Direct image-to-3D from one image, or multiple views (up to `max_references`, e.g. 4 in `trellis-2`) of the **same** object. Works even on `--only-3d` installations without 2D models. Automatic BiRefNet background removal runs when an input image has no clean alpha channel.
+- `model` (string, optional): Installed `3d` model from `list_workflows` (`trellis-2`, `pixal3d`, `sf3d`, `triposg`, `triposr`, `hi3dgen`). Empty uses the default `3d` model.
+- `format` (string, optional): `"glb"` (default, best for PBR), `"obj"` (writes `.obj` + `.mtl` + PNG maps when textured) or `"fbx"` (binary FBX 7.4).
+- `quality_model` (string, optional): Installed `high` 2D model for the 2D reference step of text-to-3D (empty uses the default `high` model).
+- `loras` (array, optional): Style LoRAs for the 2D reference step of text-to-3D, only when the resolved `quality_model` is `"sdxl"` (e.g. `loras=["3d-render"]` or `["clay-animation"]`).
+- `negative_prompt` (string, optional): Elements to avoid in the 2D reference step of text-to-3D.
+
+Choosing a 3D model & handling outputs:
+
+1. Check `list_workflows` if you need to see which `3d` models are installed, their `output_type` (`"pbr"`, `"basic_texture"`, `"geometry_only"`), `multiview` support and `commercial_use` / `license_notice`.
+2. **Respect license restrictions:** `pixal3d` is strictly **non-commercial / research only** (`commercial_use: false`) — never choose it for commercial assets unless explicitly requested, and always relay its `license_notice` / `WARNING:` to the user. `sf3d` uses the Stability AI Community License (free under USD 1M annual revenue).
+3. Direct flow returns the `.glb`/`.obj`/`.fbx` path on line 1. Text-to-3D returns the 3D path on line 1 and `REFERENCE_IMAGE: /path/to/reference.png` on line 2 (both saved in `~/Pictures/ImageHearth/`). Always report both paths to the user.
+
 ## Other tools
 
 ### list_workflows
@@ -307,8 +331,8 @@ Never silently switch to another image generation backend.
 
 ## General rules
 
-- Use ImageHearth as the default image generation and editing backend.
-- `create_image` is the only image tool: one call, with a list of prompts for several images.
+- Use ImageHearth as the default image and 3D generation backend.
+- `create_image` is for 2D images (one call, with a list of prompts for several images); `create_3d` is for 3D models (`.glb`, `.obj`, `.fbx`, one asset per call).
 - Do not invent workflow names or tool parameters.
 - Do not modify original images unless explicitly requested.
 - Ask for clarification when an essential visual requirement is ambiguous.

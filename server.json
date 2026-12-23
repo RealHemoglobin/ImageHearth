@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.RealHemoglobin/imagehearth",
   "title": "ImageHearth",
-  "description": "Generate and edit images locally on your own GPU through ComfyUI, with no cloud",
-  "version": "1.0.1",
+  "description": "Generate and edit images and 3D models locally on your own GPU through ComfyUI, with no cloud",
+  "version": "1.1.0",
   "repository": {
     "url": "https://github.com/RealHemoglobin/ImageHearth",
     "source": "github"
@@ -12,7 +12,7 @@
     {
       "registryType": "pypi",
       "identifier": "imagehearth-mcp",
-      "version": "1.0.1",
+      "version": "1.1.0",
       "transport": {
         "type": "stdio"
       }

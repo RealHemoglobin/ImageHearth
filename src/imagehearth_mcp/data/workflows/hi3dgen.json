@@ -1,0 +1,207 @@
+{
+  "1": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "%IMAGE%"
+    }
+  },
+  "2": {
+    "class_type": "InvertMask",
+    "inputs": {
+      "mask": [
+        "1",
+        1
+      ]
+    }
+  },
+  "3": {
+    "class_type": "LoadBackgroundRemovalModel",
+    "inputs": {
+      "bg_removal_name": "%BIREFNET%"
+    }
+  },
+  "4": {
+    "class_type": "RemoveBackground",
+    "inputs": {
+      "bg_removal_model": [
+        "3",
+        0
+      ],
+      "image": [
+        "1",
+        0
+      ],
+      "resolution": 1024
+    }
+  },
+  "5": {
+    "class_type": "ComfySwitchNode",
+    "inputs": {
+      "switch": "%REMOVEBG%",
+      "on_false": [
+        "2",
+        0
+      ],
+      "on_true": [
+        "4",
+        0
+      ]
+    }
+  },
+  "6": {
+    "class_type": "ImageCropToMask",
+    "inputs": {
+      "images": [
+        "1",
+        0
+      ],
+      "masks": [
+        "5",
+        0
+      ],
+      "width": 1024,
+      "height": 1024,
+      "pad_factor": 1.15,
+      "grow_mask": 0,
+      "background": "#FFFFFF"
+    }
+  },
+  "7": {
+    "class_type": "RemoveBackground",
+    "inputs": {
+      "bg_removal_model": [
+        "3",
+        0
+      ],
+      "image": [
+        "6",
+        0
+      ],
+      "resolution": 1024
+    }
+  },
+  "8": {
+    "class_type": "ImageHearthLoadHi3DGen",
+    "inputs": {
+      "yoso_model": "yoso-normal-v1-8-1",
+      "trellis_model": "trellis-normal-v0-1",
+      "dinov2_model": "dinov2_vitl14_reg"
+    }
+  },
+  "9": {
+    "class_type": "StableXProcessImage",
+    "inputs": {
+      "pipeline": [
+        "8",
+        0
+      ],
+      "image": [
+        "6",
+        0
+      ],
+      "processing_resolution": "%NORMALRES%",
+      "controlnet_strength": 1.0,
+      "seed": "%SEED31%"
+    }
+  },
+  "10": {
+    "class_type": "IF_TrellisImageTo3D",
+    "inputs": {
+      "model": [
+        "8",
+        1
+      ],
+      "mode": "single",
+      "images": [
+        "9",
+        0
+      ],
+      "masks": [
+        "7",
+        0
+      ],
+      "seed": "%SEED31%",
+      "ss_guidance_strength": 7.5,
+      "ss_sampling_steps": 12,
+      "slat_guidance_strength": 3.0,
+      "slat_sampling_steps": 12,
+      "mesh_simplify": 0.95,
+      "multimode": "stochastic",
+      "project_name": "%TMPNAME%"
+    }
+  },
+  "11": {
+    "class_type": "ImageHearthToComfyMesh",
+    "inputs": {
+      "source": [
+        "10",
+        0
+      ]
+    }
+  },
+  "12": {
+    "class_type": "FillHoles",
+    "inputs": {
+      "mesh": [
+        "11",
+        0
+      ],
+      "max_perimeter": 0.03,
+      "weld_epsilon_rel": 0.00001,
+      "max_vertices": 16,
+      "fill_chains": false
+    }
+  },
+  "13": {
+    "class_type": "RemeshMesh",
+    "inputs": {
+      "mesh": [
+        "12",
+        0
+      ],
+      "resolution": "%REMESHRES%",
+      "sign_mode": "udf",
+      "sign_mode.qef": false,
+      "sign_mode.drop_inverted_components": false,
+      "sign_mode.drop_enclosed_components": false,
+      "band": 1.0,
+      "project_back": 0.5,
+      "fix_poles": false,
+      "smooth_iters": 2,
+      "drop_small_components": 0.01,
+      "precluster_max_verts": 20000000
+    }
+  },
+  "14": {
+    "class_type": "DecimateMesh",
+    "inputs": {
+      "mesh": [
+        "13",
+        0
+      ],
+      "target_face_count": "%DECIMATEFACES%",
+      "placement_mode": "midpoint"
+    }
+  },
+  "15": {
+    "class_type": "MeshSmoothNormals",
+    "inputs": {
+      "mesh": [
+        "14",
+        0
+      ],
+      "crease_angle": 180.0
+    }
+  },
+  "16": {
+    "class_type": "ImageHearthSave3D",
+    "inputs": {
+      "mesh": [
+        "15",
+        0
+      ],
+      "format": "%FORMAT%",
+      "filename_prefix": "%PREFIX%"
+    }
+  }
+}

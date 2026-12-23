@@ -1,10 +1,12 @@
 """ComfyUI y Ollama simulados sobre HTTP real, sin tocar la GPU."""
 
+import inspect
 import io
 import json
 import logging
 import os
 import shutil
+import struct
 import tempfile
 import threading
 import unittest
@@ -53,6 +55,40 @@ def png_bytes():
     buffer = io.BytesIO()
     Image.new("RGB", (8, 8), "red").save(buffer, "PNG")
     return buffer.getvalue()
+
+
+def glb_bytes():
+    scene = json.dumps({"asset": {"version": "2.0"}, "scenes": [{"nodes": []}], "scene": 0}).encode("utf-8")
+    pad = (4 - (len(scene) % 4)) % 4
+    json_chunk = scene + (b" " * pad)
+    total = 12 + 8 + len(json_chunk)
+    return struct.pack("<4sII", b"glTF", 2, total) + struct.pack("<II", len(json_chunk), 0x4E4F534A) + json_chunk
+
+
+def fbx_bytes():
+    return b"Kaydara FBX Binary  \x00\x1a\x00" + struct.pack("<I", 7400) + (b"\x00" * 160)
+
+
+def obj_payloads(stem):
+    mtl_name = f"{stem}.mtl"
+    tex_name = f"{stem}_base_color.png"
+    obj_data = (
+        f"mtllib {mtl_name}\n"
+        "usemtl material_0\n"
+        "v 0.0 0.0 0.0\n"
+        "v 1.0 0.0 0.0\n"
+        "v 0.0 1.0 0.0\n"
+        "vt 0.0 0.0\n"
+        "vt 1.0 0.0\n"
+        "vt 0.0 1.0\n"
+        "f 1/1 2/2 3/3\n"
+    ).encode()
+    mtl_data = (
+        "newmtl material_0\n"
+        "Kd 1.000000 1.000000 1.000000\n"
+        f"map_Kd {tex_name}\n"
+    ).encode()
+    return obj_data, {mtl_name: mtl_data, tex_name: png_bytes()}
 
 
 class FakeServer:
@@ -174,6 +210,11 @@ class FakeComfy(FakeServer):
         if path == "/view":
             if self.behavior == "corrupt":
                 return 200, b"no es una imagen"
+            filename = query.get("filename", [""])[0]
+            subfolder = query.get("subfolder", [""])[0]
+            candidate = self.comfy_dir / "output" / subfolder / filename
+            if filename and candidate.is_file():
+                return 200, candidate.read_bytes()
             return 200, png_bytes()
         return 404, {}
 
@@ -209,7 +250,11 @@ class FakeComfy(FakeServer):
         outputs = {}
 
         if self.behavior != "empty":
-            outputs = {"7": {"images": [self.outputs[prompt_id]]}}
+            recorded = self.outputs[prompt_id]
+            if recorded.get("kind") == "3d":
+                outputs = {"38": {"3d": [recorded["item"]]}}
+            else:
+                outputs = {"7": {"images": [recorded]}}
 
         return {
             prompt_id: {
@@ -248,25 +293,71 @@ class FakeComfy(FakeServer):
         self.models_loaded = 1
         self.running.append(prompt_id)
 
-        prefix = next(
-            node["inputs"]["filename_prefix"]
-            for node in workflow.values()
-            if node.get("class_type") == "SaveImage"
+        save_3d = next(
+            (
+                node
+                for node in workflow.values()
+                if isinstance(node, dict) and node.get("class_type") == "ImageHearthSave3D"
+            ),
+            None,
         )
-        subfolder, _, name = prefix.rpartition("/")
-        filename = f"{name}_00001_.png"
-        copy = self.comfy_dir / "output" / subfolder / filename
-        copy.parent.mkdir(parents=True, exist_ok=True)
-        copy.write_bytes(png_bytes())
 
-        self.outputs[prompt_id] = {
-            "filename": filename,
-            "subfolder": subfolder,
-            "type": "output",
-        }
+        if save_3d is not None:
+            fmt = str(save_3d["inputs"]["format"]).lower()
+            prefix = save_3d["inputs"]["filename_prefix"]
+            subfolder, _, name = prefix.rpartition("/")
+            stem = f"{name}_00001"
+            filename = f"{stem}.{fmt}"
+            copy = self.comfy_dir / "output" / subfolder / filename
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            companions = []
+
+            if fmt == "glb":
+                copy.write_bytes(glb_bytes())
+            elif fmt == "fbx":
+                copy.write_bytes(fbx_bytes())
+            elif fmt == "obj":
+                obj_data, extra_files = obj_payloads(stem)
+                copy.write_bytes(obj_data)
+                for comp_name, comp_bytes in extra_files.items():
+                    (copy.parent / comp_name).write_bytes(comp_bytes)
+                    companions.append(comp_name)
+            else:
+                copy.write_bytes(b"unknown")
+
+            self.outputs[prompt_id] = {
+                "kind": "3d",
+                "item": {
+                    "filename": filename,
+                    "subfolder": subfolder,
+                    "type": "output",
+                    "format": fmt,
+                    "companions": companions,
+                },
+            }
+        else:
+            prefix = next(
+                node["inputs"]["filename_prefix"]
+                for node in workflow.values()
+                if node.get("class_type") == "SaveImage"
+            )
+            subfolder, _, name = prefix.rpartition("/")
+            filename = f"{name}_00001_.png"
+            copy = self.comfy_dir / "output" / subfolder / filename
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            copy.write_bytes(png_bytes())
+
+            self.outputs[prompt_id] = {
+                "filename": filename,
+                "subfolder": subfolder,
+                "type": "output",
+            }
 
         if self.on_prompt:
-            self.on_prompt()
+            if len(inspect.signature(self.on_prompt).parameters) >= 1:
+                self.on_prompt(workflow)
+            else:
+                self.on_prompt()
 
         return 200, {"prompt_id": prompt_id}
 

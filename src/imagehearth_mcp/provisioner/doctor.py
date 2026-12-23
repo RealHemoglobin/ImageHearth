@@ -358,11 +358,12 @@ def check_custom_nodes(config, records, catalog):
     ]
 
     if missing:
+        fix_flag = "--only-3d" if profile.name == "3d" else f"--profile {profile.name}"
         return Check(
             "custom_nodes",
             FAIL,
             f"Missing: {', '.join(missing)}.",
-            f"Run `imagehearth-mcp setup --profile {profile.name} --install-node`.",
+            f"Run `imagehearth-mcp setup {fix_flag} --install-node`.",
         )
 
     outdated = [
@@ -414,7 +415,7 @@ def lora_state(records, catalog, models_dir, extra_paths, verify_hashes):
 
 def check_models(config, records, catalog, verify_hashes, system):
     from imagehearth_mcp.provisioner import ProvisionError, models, selection
-    from imagehearth_mcp.provisioner.manifest import ModelSet
+    from imagehearth_mcp.provisioner.manifest import ONLY_3D_PROFILE, ModelSet
 
     models_dir = models.resolve_dir(records, config.COMFY_DIR)
     profiles = catalog.profiles_for(system)
@@ -425,21 +426,8 @@ def check_models(config, records, catalog, verify_hashes, system):
     problems = {}
     complete = {}
 
-    for name, base in profiles.items():
-        if installed is None:
-            have = catalog.recommended_set(base, 0)
-        else:
-            # Only the capabilities this profile has: a smaller profile is checked on its own.
-            have = ModelSet(
-                {cap: picks for cap, picks in installed.picks.items() if cap in base.capabilities},
-                installed.defaults,
-            )
-
-        try:
-            profile = catalog.build_set(base, have)
-        except ProvisionError:
-            complete[name] = False
-            continue
+    def _inspect_set(base, have):
+        profile = catalog.build_set(base, have)
 
         if legacy:
             profile = selection.keep_realvisxl(catalog, profile)
@@ -455,10 +443,49 @@ def check_models(config, records, catalog, verify_hashes, system):
                 and models.sha256(item.path) != item.model.sha256
             ]
 
+        return bad
+
+    for name, base in profiles.items():
+        if installed is None:
+            have = catalog.recommended_set(base, 0)
+        else:
+            # Only the capabilities this profile has, plus 3d on the active profile.
+            caps = set(base.capabilities)
+
+            if name == expected and installed.of("3d"):
+                caps.add("3d")
+
+            have = ModelSet(
+                {cap: picks for cap, picks in installed.picks.items() if cap in caps},
+                installed.defaults,
+            )
+
+        try:
+            bad = _inspect_set(base, have)
+        except ProvisionError:
+            complete[name] = False
+            continue
+
         complete[name] = not bad
 
         if name == expected:
             problems = {item.model.name: str(item.path) for item in bad}
+
+    if expected == ONLY_3D_PROFILE.name or (installed and installed.of("3d")):
+        have_3d = (
+            ModelSet({"3d": installed.of("3d")}, installed.defaults)
+            if installed and installed.of("3d")
+            else catalog.recommended_set(ONLY_3D_PROFILE, 0)
+        )
+
+        try:
+            bad_3d = _inspect_set(ONLY_3D_PROFILE, have_3d)
+            complete["3d"] = not bad_3d
+
+            if expected == ONLY_3D_PROFILE.name:
+                problems = {item.model.name: str(item.path) for item in bad_3d}
+        except ProvisionError:
+            complete["3d"] = False
 
     loras, lora_problems = lora_state(records, catalog, models_dir, extra_paths, verify_hashes)
     details = {
@@ -472,11 +499,16 @@ def check_models(config, records, catalog, verify_hashes, system):
         details["lora_problems"] = lora_problems
 
     if problems:
+        fix_cmd = (
+            "Run `imagehearth-mcp setup --only-3d`."
+            if expected == ONLY_3D_PROFILE.name
+            else f"Run `imagehearth-mcp setup --profile {expected}`."
+        )
         return Check(
             "models",
             FAIL,
             f"Profile {expected}: missing or damaged: {', '.join(problems)}.",
-            f"Run `imagehearth-mcp setup --profile {expected}`.",
+            fix_cmd,
             {**details, "problems": problems},
         )
 
@@ -506,19 +538,47 @@ def check_models(config, records, catalog, verify_hashes, system):
 def check_quality_model(config, records, catalog):
     """The models installed per capability, the default quality model's license and legacy state."""
     from imagehearth_mcp.provisioner import models, quality, selection
+    from imagehearth_mcp.provisioner.manifest import CAPABILITIES
 
     models_dir = models.resolve_dir(records, config.COMFY_DIR)
     installed = quality.current(catalog, records, models_dir)
     model_set = selection.installed_set(catalog, records, models_dir)
     listing = {}
+    notices = []
 
-    for capability in ("fast", "high", "edit"):
+    for capability in CAPABILITIES:
         picks = model_set.of(capability) if model_set else ()
         default = model_set.default(capability) if model_set else None
-        listing[capability] = [
-            {"model": pick.model, "precision": pick.precision, "default": pick == default}
-            for pick in picks
-        ]
+        items = []
+
+        for pick in picks:
+            entry = catalog.catalog.get(pick.model)
+            item = {
+                "model": pick.model,
+                "precision": pick.precision,
+                "default": pick == default,
+            }
+
+            if entry is not None:
+                lic = catalog.licenses[entry.license]
+                item["license"] = lic.name
+                item["commercial_use"] = lic.commercial and all(
+                    catalog.licenses[w.license].commercial
+                    for o in entry.options
+                    if o.precision == pick.precision
+                    for w in catalog.expand(o.models)
+                )
+
+                if entry.license_notice:
+                    item["license_notice"] = entry.license_notice
+                    notice = f"{entry.title}: {entry.license_notice}"
+
+                    if notice not in notices:
+                        notices.append(notice)
+
+            items.append(item)
+
+        listing[capability] = items
 
     summary = " ".join(
         f"{selection.CAPABILITY_LABELS[cap]}: "
@@ -530,13 +590,18 @@ def check_quality_model(config, records, catalog):
         for cap, items in listing.items()
         if items
     )
+    notice_suffix = (" " + " ".join(notices)) if notices else ""
+    extra_details = {"license_notices": notices} if notices else {}
 
     if installed is None:
+        status = OK if listing.get("3d") else SKIP
         return Check(
             "quality_model",
-            SKIP,
-            "The installed profile has no quality model." + (f" {summary}" if summary else ""),
-            details={"models": listing},
+            status,
+            "The installed profile has no quality model."
+            + (f" {summary}" if summary else "")
+            + notice_suffix,
+            details={"models": listing, **extra_details},
         )
 
     default = model_set.default("high") if model_set else None
@@ -550,6 +615,7 @@ def check_quality_model(config, records, catalog):
         "commercial_use": license.commercial,
         "legacy": installed.legacy,
         "models": listing,
+        **extra_details,
     }
 
     if installed.legacy:
@@ -557,7 +623,7 @@ def check_quality_model(config, records, catalog):
             "quality_model",
             WARN,
             f"{quality.LEGACY} is no longer offered; it still generates. Moving to "
-            f"{model.title} downloads it and deletes {quality.LEGACY}.",
+            f"{model.title} downloads it and deletes {quality.LEGACY}.{notice_suffix}",
             "Run `imagehearth-mcp setup --quality-models sdxl`.",
             details,
         )
@@ -566,7 +632,7 @@ def check_quality_model(config, records, catalog):
     return Check(
         "quality_model",
         OK,
-        f"{model.title} ({license.name}, {use}). {summary}".rstrip(),
+        f"{model.title} ({license.name}, {use}). {summary}{notice_suffix}".rstrip(),
         details=details,
     )
 

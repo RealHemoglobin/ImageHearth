@@ -53,7 +53,7 @@ def resolve_installed(catalog, records, models_dir, vram_mib=0):
     """El perfil registrado con sus modelos reales, o None si no hay instalación."""
     from imagehearth_mcp.provisioner import selection
 
-    base = catalog.profiles.get(records.profile or "")
+    base = catalog.profile_or_3d(records.profile or "")
 
     if base is None:
         return None

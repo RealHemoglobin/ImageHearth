@@ -1,7 +1,7 @@
 [project]
 name = "imagehearth-mcp"
-version = "1.0.1"
-description = "MCP server that lets AI agents generate and edit images locally through ComfyUI"
+version = "1.1.0"
+description = "MCP server that lets AI agents generate and edit images and 3D models locally through ComfyUI"
 readme = "README.md"
 license = "MIT AND GPL-3.0-only"
 license-files = [
@@ -95,6 +95,7 @@ explicit-preview-rules = true
 "tests/test_model_install.py" = ["F811"]
 "tests/test_model_sets.py" = ["F811"]
 "tests/test_model_choice.py" = ["F811"]
+"tests/test_3d_install.py" = ["F811"]
 # Restaurar Ollama es limpieza final: cualquier fallo se convierte en aviso
 # para no perder la imagen ya generada.
 "src/imagehearth_mcp/engine/orchestrator.py" = ["BLE001"]
@@ -103,5 +104,6 @@ explicit-preview-rules = true
 # Los llamadores capturan ValueError; pasar a TypeError cambiaría el comportamiento.
 "src/imagehearth_mcp/engine/validation.py" = ["TRY004"]
 "src/imagehearth_mcp/engine/loras.py" = ["TRY004"]
+"src/imagehearth_mcp/engine/mesh_router.py" = ["TRY004"]
 # Se conserva el orden con el que ComfyUI carga el nodo: importa sus módulos internos.
 "src/imagehearth_mcp/data/imagehearth_status/__init__.py" = ["I001"]

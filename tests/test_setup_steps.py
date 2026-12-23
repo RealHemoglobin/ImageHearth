@@ -37,30 +37,32 @@ def interactive(**kwargs):
             "accept_licenses": False,
             "non_interactive": False,
             "fast_models": "sdxl-turbo",
+            "models_3d": "none",
             **kwargs,
         }
     )
 
 
 def test_full_run_only_with_keys(machine, monkeypatch, capsys):
-    # folder, profile quality, recommended fast model and precision, SDXL 1.0, no LoRAs, accept.
-    press(monkeypatch, "12" + "\r" + "\r" + SDXL + "\r" + "1")
-    assert setup_command.run(interactive(fast_models=None)) == 0
+    # folder, profile quality, recommended fast model and precision, SDXL 1.0, no LoRAs, no 3D, accept.
+    press(monkeypatch, "12" + "\r" + "\r" + SDXL + "\r" + "\r" + "1")
+    assert setup_command.run(interactive(fast_models=None, models_3d=None)) == 0
     output = capsys.readouterr().out
 
-    for step in (1, 2, 3, 4, 5, 6, 7):
+    for step in (1, 2, 3, 4, 5, 6, 7, 8):
         assert f"Step {step} of " in output
 
-    assert "Step 7 of 7" in output
+    assert "Step 8 of 8" in output
     records = InstallManifest.load(config.INSTALL_MANIFEST)
     assert (records.profile, records.quality_model) == ("quality", "sdxl")
     assert records.models["fast"] == [{"model": "z-image-turbo", "precision": "bf16"}]
+    assert "3d" not in records.models
 
 
 def test_enter_takes_the_recommended_answers(machine, monkeypatch):
-    # folder, profile, then models and precision of fast, quality and editing, and accept.
-    press(monkeypatch, "\r" * 9)
-    assert setup_command.run(interactive(fast_models=None)) == 0
+    # folder, profile, then models and precision of fast, quality and editing, optional 3d (empty), and accept.
+    press(monkeypatch, "\r" * 10)
+    assert setup_command.run(interactive(fast_models=None, models_3d=None)) == 0
     records = InstallManifest.load(config.INSTALL_MANIFEST)
     assert records.profile == "full" and records.quality_model == "qwen-image"
     assert records.models == {
@@ -71,30 +73,31 @@ def test_enter_takes_the_recommended_answers(machine, monkeypatch):
 
 
 def test_zero_goes_back_and_keeps_answers(machine, monkeypatch, capsys):
-    # profile quality, SDXL 1.0, no LoRAs; back from the review to the LoRAs and from there
-    # to the models (SDXL 1.0 still marked), on to the LoRAs again and accept.
-    press(monkeypatch, "12" + "\r" + "\r" + SDXL + "\r" + "0" + "0" + "\r" + "\r" + "1")
-    assert setup_command.run(interactive(fast_models=None)) == 0
+    # profile quality, SDXL 1.0, no LoRAs, no 3D; back from review through 3D and LoRAs to
+    # quality models (SDXL 1.0 still marked), on through LoRAs and 3D again and accept.
+    press(monkeypatch, "12" + "\r" + "\r" + SDXL + "\r" + "\r" + "000" + "\r" + "\r" + "\r" + "1")
+    assert setup_command.run(interactive(fast_models=None, models_3d=None)) == 0
     output = capsys.readouterr().out
-    assert output.count("Step 5 of 7") == 2 and output.count("Step 6 of 7") == 3
+    assert output.count("Step 5 of 8") == 2 and output.count("Step 6 of 8") == 3
+    assert output.count("Step 7 of 8") == 3
     assert InstallManifest.load(config.INSTALL_MANIFEST).quality_model == "sdxl"
 
 
 def test_profile_without_quality_removes_the_model_steps(machine, monkeypatch, capsys):
-    # quality, back from the fast models, fast, its model and precision, accept.
-    press(monkeypatch, "1" + "2" + "0" + "1" + "\r" + "\r" + "1")
-    assert setup_command.run(interactive(fast_models=None)) == 0
+    # quality, back from the fast models, fast, its model and precision, no 3D, accept.
+    press(monkeypatch, "1" + "2" + "0" + "1" + "\r" + "\r" + "\r" + "1")
+    assert setup_command.run(interactive(fast_models=None, models_3d=None)) == 0
     output = capsys.readouterr().out
-    assert "Step 5 of 5" in output
+    assert "Step 6 of 6" in output
     records = InstallManifest.load(config.INSTALL_MANIFEST)
     assert records.profile == "fast" and records.quality_model is None
 
 
 def test_zero_from_every_step_goes_back_one_at_a_time(machine, monkeypatch, capsys):
-    # folder, profile, fast models and precision, SDXL 1.0, then back from the LoRAs, the
-    # models, the precision, the models, the profile and the folder leaves with nothing written.
-    press(monkeypatch, "12" + "\r" + "\r" + SDXL + "000000")
-    assert setup_command.run(interactive(fast_models=None)) == 0
+    # folder, profile, fast models and precision, SDXL 1.0, LoRAs, then back from 3D, LoRAs,
+    # quality models, precision, fast models, profile and folder leaves with nothing written.
+    press(monkeypatch, "12" + "\r" + "\r" + SDXL + "\r" + "0000000")
+    assert setup_command.run(interactive(fast_models=None, models_3d=None)) == 0
     assert "Nothing was changed." in capsys.readouterr().out
     assert not config.INSTALL_MANIFEST.exists()
     assert machine.downloads == []

@@ -80,6 +80,7 @@ class NodePin:
     sha256: str
     license: str
     packages: tuple[str, ...]
+    use_torch_index: bool = False
 
 
 @dataclass(frozen=True)
@@ -107,8 +108,33 @@ class QualityModel:
         return min(option.min_vram_mib for option in self.options)
 
 
-CAPABILITIES = ("fast", "high", "edit")
+CAPABILITIES = ("fast", "high", "edit", "3d")
+OPTIONAL_CAPABILITIES = ("3d",)
+OUTPUT_TYPES_3D = ("pbr", "basic_texture", "geometry_only")
+FORMATS_3D = ("glb", "obj", "fbx")
 TIERS = (8, 16, 24, 32)
+
+
+def supports_cuda(detection):
+    """True when `detection` has NVIDIA/CUDA support (`cu*`), or when `detection` is None."""
+    if detection is None:
+        return True
+
+    platform = getattr(detection, "platform", None)
+
+    if platform is not None:
+        return bool(platform.supported and str(platform.index).startswith("cu"))
+
+    return any(getattr(gpu, "vendor", "") == "nvidia" for gpu in getattr(detection, "gpus", ()))
+
+
+def _platform_label(detection):
+    platform = getattr(detection, "platform", None)
+
+    if platform is not None and getattr(platform, "index", None):
+        return f"{detection.system}/{platform.index}"
+
+    return getattr(detection, "system", "this system")
 
 
 def normalize_precision(text):
@@ -181,7 +207,7 @@ class CatalogOption:
 
 @dataclass(frozen=True)
 class CatalogModel:
-    """An image model of the catalog, with the capabilities it has and its precisions."""
+    """An image or 3D model of the catalog, with the capabilities it has and its precisions."""
 
     name: str
     title: str
@@ -189,8 +215,12 @@ class CatalogModel:
     capabilities: tuple[str, ...]
     # Best quality first.
     options: tuple[CatalogOption, ...]
-    # Most reference images an editing model takes; None is the engine's general limit.
+    # Most reference images an editing or 3D model takes; None is the engine's general limit.
     max_references: int | None = None
+    requires_cuda: bool = False
+    output_type: str | None = None
+    formats: tuple[str, ...] = ()
+    license_notice: str | None = None
 
     def option(self, precision):
         wanted = normalize_precision(precision)
@@ -202,6 +232,10 @@ class CatalogModel:
     @property
     def min_vram_mib(self):
         return min(option.min_vram_mib for option in self.options)
+
+    @property
+    def multiview(self):
+        return bool(self.max_references and self.max_references > 1)
 
 
 @dataclass(frozen=True)
@@ -278,6 +312,16 @@ class Profile:
         return sum(model.bytes for model in self.models)
 
 
+ONLY_3D_PROFILE = Profile(
+    name="3d",
+    description="3D generation only",
+    min_vram_mib=6000,
+    models=(),
+    platforms=DESKTOP_PLATFORMS,
+    capabilities=("3d",),
+)
+
+
 @dataclass(frozen=True)
 class ComfyPin:
     version: str
@@ -337,6 +381,22 @@ class Manifest:
             for name, profile in self.profiles.items()
             if system in profile.platforms and profile.variant_of is None
         }
+
+    def profile_or_3d(self, name):
+        """A named 2D profile or the synthetic `3d` profile for 3D-only installs."""
+        if name == ONLY_3D_PROFILE.name:
+            return ONLY_3D_PROFILE
+
+        return self.profiles.get(name or "")
+
+    def is_model_compatible(self, model, detection=None):
+        """Whether `model` (CatalogModel or name) can run on `detection`."""
+        entry = self.catalog[model] if isinstance(model, str) else model
+
+        if "3d" in entry.capabilities and detection is not None and detection.system == "darwin":
+            return False
+
+        return not entry.requires_cuda or supports_cuda(detection)
 
     def min_vram_mib(self, profile):
         """The least VRAM at which the profile works with any of its choices."""
@@ -410,33 +470,58 @@ class Manifest:
             "warning": self.warning(name, vram_mib),
         }
 
-    # ---- Catalog by capability (phase 15) -------------------------------------------
+    # ---- Catalog by capability (phase 15 & phase 17) --------------------------------
 
-    def catalog_model(self, name, capability=None):
+    def catalog_model(self, name, capability=None, detection=None):
         try:
             model = self.catalog[name]
         except KeyError:
+            choices = (
+                self.models_with(capability, detection)
+                if capability
+                else [n for n, m in self.catalog.items() if self.is_model_compatible(m, detection)]
+            )
             raise ProvisionError(
-                f"Unknown model {name!r}. Choose one of: "
-                f"{', '.join(self.models_with(capability)) if capability else ', '.join(self.catalog)}."
+                f"Unknown model {name!r}. Choose one of: {', '.join(choices) or 'none'}."
             ) from None
 
         if capability and capability not in model.capabilities:
             raise ProvisionError(
                 f"{model.title} ({name}) doesn't have the {capability} capability. "
-                f"Choose one of: {', '.join(self.models_with(capability))}."
+                f"Choose one of: {', '.join(self.models_with(capability, detection)) or 'none'}."
+            )
+
+        if detection is not None and not self.is_model_compatible(model, detection):
+            compatible = ", ".join(self.models_with(capability, detection)) if capability else ""
+            suffix = (
+                f" Compatible {capability} models on this system: {compatible}."
+                if compatible
+                else " No compatible 3D models are available on this system."
+            )
+            reason = (
+                "requires an NVIDIA GPU with CUDA"
+                if model.requires_cuda
+                else "is not supported on macOS"
+            )
+            raise ProvisionError(
+                f"{model.title} ({name}) {reason}, and this machine has "
+                f"{_platform_label(detection)}.{suffix}"
             )
 
         return model
 
-    def models_with(self, capability):
-        """Names of the catalog models that have `capability`, in catalog order."""
-        return [name for name, model in self.catalog.items() if capability in model.capabilities]
+    def models_with(self, capability, detection=None):
+        """Names of the catalog models that have `capability` (filtered by `detection` if given)."""
+        return [
+            name
+            for name, model in self.catalog.items()
+            if capability in model.capabilities and self.is_model_compatible(model, detection)
+        ]
 
-    def parse_pick(self, capability, text, vram_mib=0):
+    def parse_pick(self, capability, text, vram_mib=0, detection=None):
         """`name` or `name:precision` as a Pick; the precision defaults to the recommended."""
         name, _, precision = str(text).strip().partition(":")
-        model = self.catalog_model(name.strip(), capability)
+        model = self.catalog_model(name.strip(), capability, detection=detection)
 
         if not precision.strip():
             return Pick(name.strip(), self.recommended_precision(model, capability, vram_mib).precision)
@@ -451,12 +536,12 @@ class Manifest:
 
         return Pick(name.strip(), option.precision)
 
-    def parse_picks(self, capability, texts, vram_mib=0):
+    def parse_picks(self, capability, texts, vram_mib=0, detection=None):
         """A list of `name[:precision]`: Picks without repeats; the first is the default."""
         picks = []
 
         for text in texts:
-            pick = self.parse_pick(capability, text, vram_mib)
+            pick = self.parse_pick(capability, text, vram_mib, detection=detection)
 
             if any(item.model == pick.model for item in picks):
                 raise ProvisionError(
@@ -494,23 +579,31 @@ class Manifest:
 
         return min(options, key=spill)
 
-    def recommended_pick(self, capability, vram_mib=0):
+    def recommended_pick(self, capability, vram_mib=0, detection=None):
         """The model and precision this GPU level is recommended for `capability`."""
         table = self.recommended_models.get(capability, {})
         levels = sorted(table)
         tier = tier_of(vram_mib)
-        chosen = next((table[level] for level in reversed(levels) if level <= tier), None)
+        compatible = set(self.models_with(capability, detection))
+        chosen = next(
+            (
+                table[level]
+                for level in reversed(levels)
+                if level <= tier and table[level].partition(":")[0].strip() in compatible
+            ),
+            None,
+        )
 
         if chosen is None:
-            names = self.models_with(capability)
+            names = self.models_with(capability, detection)
             chosen = names[0] if names else None
 
         if chosen is None:
             return None
 
-        return self.parse_pick(capability, chosen, vram_mib)
+        return self.parse_pick(capability, chosen, vram_mib, detection=detection)
 
-    def recommended_set(self, profile, vram_mib=0):
+    def recommended_set(self, profile, vram_mib=0, detection=None):
         """The set of models recommended for a GPU: one per capability of the profile."""
         if profile.fixed:
             return self.fixed_set(profile)
@@ -518,7 +611,7 @@ class Manifest:
         picks = {}
 
         for capability in profile.capabilities:
-            pick = self.recommended_pick(capability, vram_mib)
+            pick = self.recommended_pick(capability, vram_mib, detection=detection)
 
             if pick is not None:
                 picks[capability] = (pick,)
@@ -561,7 +654,11 @@ class Manifest:
                     f"The {profile.name} profile needs at least one {capability} model."
                 )
 
-            if capability not in profile.capabilities and picks:
+            if (
+                capability not in profile.capabilities
+                and picks
+                and (capability not in OPTIONAL_CAPABILITIES or profile.name == ONLY_3D_PROFILE.name)
+            ):
                 raise ProvisionError(
                     f"The {profile.name} profile has no {capability} models: remove them or "
                     "choose a larger profile."
@@ -592,13 +689,13 @@ class Manifest:
             model_set=model_set,
         )
 
-    def describe_catalog(self, capability, vram_mib=0):
+    def describe_catalog(self, capability, vram_mib=0, detection=None):
         """What the user needs to pick models of a capability: one entry per model."""
         tier = tier_of(vram_mib)
-        recommended = self.recommended_pick(capability, vram_mib)
+        recommended = self.recommended_pick(capability, vram_mib, detection=detection)
         found = []
 
-        for name in self.models_with(capability):
+        for name in self.models_with(capability, detection=detection):
             model = self.catalog[name]
             license = self.licenses[model.license]
             precisions = []
@@ -640,6 +737,11 @@ class Manifest:
                     "recommended": recommended is not None and recommended.model == name,
                     "precisions": precisions,
                     "max_references": model.max_references,
+                    "requires_cuda": model.requires_cuda,
+                    "output_type": model.output_type,
+                    "multiview": model.multiview,
+                    "formats": list(model.formats),
+                    "license_notice": model.license_notice,
                 }
             )
 
@@ -926,13 +1028,72 @@ def _parse_catalog(entries, models, nodes, licenses):
         if len(set(precisions)) != len(precisions):
             raise ValueError(f"{name}: a precision is repeated")
 
+        requires_cuda = entry.get("requires_cuda", False)
+
+        if not isinstance(requires_cuda, bool):
+            raise TypeError(f"{name}: requires_cuda must be a boolean")
+
+        max_references = entry.get("max_references")
+
+        if max_references is not None and (
+            isinstance(max_references, bool)
+            or not isinstance(max_references, int)
+            or max_references < 1
+        ):
+            raise ValueError(f"{name}: max_references must be an integer >= 1")
+
+        output_type = entry.get("output_type")
+        formats = tuple(entry.get("formats", ()))
+        license_notice = entry.get("license_notice")
+
+        if license_notice is not None and (
+            not isinstance(license_notice, str) or not license_notice.strip()
+        ):
+            raise ValueError(f"{name}: license_notice must be a non-empty string")
+
+        if "3d" in capabilities:
+            if len(capabilities) > 1:
+                raise ValueError(f"{name}: 3d models cannot share 2D capabilities")
+
+            if output_type not in OUTPUT_TYPES_3D:
+                raise ValueError(
+                    f"{name}: output_type must be one of {', '.join(OUTPUT_TYPES_3D)}"
+                )
+
+            if max_references is None:
+                raise ValueError(f"{name}: 3d models must declare max_references")
+
+            if (
+                not formats
+                or any(fmt not in FORMATS_3D for fmt in formats)
+                or len(set(formats)) != len(formats)
+            ):
+                raise ValueError(
+                    f"{name}: formats must be distinct values from {', '.join(FORMATS_3D)}"
+                )
+
+            commercial = licenses[entry["license"]].commercial and all(
+                licenses[w.license].commercial for o in options for w in o.models
+            )
+
+            if not commercial and not license_notice:
+                raise ValueError(
+                    f"{name}: non-commercial 3d models must declare a license_notice"
+                )
+        elif output_type is not None or formats:
+            raise ValueError(f"{name}: output_type and formats only apply to 3d models")
+
         catalog[name] = CatalogModel(
             name,
             entry["title"],
             entry["license"],
             capabilities,
             tuple(options),
-            entry.get("max_references"),
+            max_references,
+            requires_cuda,
+            output_type,
+            formats,
+            license_notice,
         )
 
     return catalog
@@ -996,6 +1157,7 @@ def parse(values):
                 entry["sha256"],
                 entry["license"],
                 tuple(entry["packages"]),
+                bool(entry.get("use_torch_index", False)),
             )
             for name, entry in values.get("nodes", {}).items()
         }

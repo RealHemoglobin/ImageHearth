@@ -357,16 +357,18 @@ def test_every_workflow_has_its_models(catalog):
         ]
 
         if not names:
-            # The newer workflows keep %UNET%, %CLIP% and %VAE% markers: the catalog
-            # option that names the workflow says which files fill them.
-            used = {
-                workflow_name
+            # The newer workflows keep %UNET%, %CLIP%, %VAE% or %BIREFNET% markers: the
+            # catalog option that names the workflow says which files fill them.
+            slots_for_workflow = {
+                slot
                 for model in catalog.catalog.values()
                 for option in model.options
-                for workflow_name in option.workflows.values()
+                if path.stem in option.workflows.values()
+                for slot in option.loaders
             }
-            assert path.stem in used, path
-            assert "%UNET%" in json.dumps(workflow), path
+            assert slots_for_workflow, path
+            raw = json.dumps(workflow)
+            assert any(f"%{slot.upper()}%" in raw for slot in slots_for_workflow), path
             continue
 
         for name in names:

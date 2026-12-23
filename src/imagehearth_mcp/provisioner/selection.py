@@ -14,12 +14,14 @@ from imagehearth_mcp.engine import config
 from imagehearth_mcp.provisioner import ProvisionError, models
 from imagehearth_mcp.provisioner.manifest import (
     CAPABILITIES,
+    ONLY_3D_PROFILE,
+    OPTIONAL_CAPABILITIES,
     ModelSet,
     Pick,
     format_size,
 )
 
-CAPABILITY_LABELS = {"fast": "Fast", "high": "Quality", "edit": "Editing"}
+CAPABILITY_LABELS = {"fast": "Fast", "high": "Quality", "edit": "Editing", "3d": "3D"}
 LEGACY_MODEL = "RealVisXL"
 
 
@@ -32,7 +34,7 @@ def installed_set(catalog, records, models_dir):
     """
     from imagehearth_mcp.provisioner import quality
 
-    base = catalog.profiles.get(records.profile or "")
+    base = catalog.profile_or_3d(records.profile or "")
 
     if base is None:
         return None
@@ -111,26 +113,35 @@ class Request:
         return capability in self.picks
 
 
-def target_set(catalog, profile, old, request, vram):
+def target_set(catalog, profile, old, request, vram, detection=None):
     """The set the installation ends up with after a run.
 
     Each capability of `profile` is: what the run asks for, else what is installed, else
     the model recommended for this GPU. Capabilities the profile doesn't have are dropped
     only if nothing is installed for them (a smaller profile never removes models).
+    Optional capabilities (`3d`) can be cleared when `request.picks[capability]` is empty.
     """
     picks, defaults = {}, {}
     old = old or ModelSet()
 
     for capability in CAPABILITIES:
         if request.asks(capability):
-            picks[capability] = tuple(request.picks[capability])
-            stated = request.defaults.get(capability) or picks[capability][0].model
+            chosen = tuple(request.picks[capability])
+
+            if not chosen:
+                if capability in profile.capabilities:
+                    raise ProvisionError(f"Choose at least one {capability} model.")
+
+                continue
+
+            picks[capability] = chosen
+            stated = request.defaults.get(capability) or chosen[0].model
             defaults[capability] = stated
         elif old.of(capability):
             picks[capability] = old.of(capability)
             defaults[capability] = old.default(capability).model
         elif capability in profile.capabilities:
-            pick = catalog.recommended_pick(capability, vram)
+            pick = catalog.recommended_pick(capability, vram, detection=detection)
 
             if pick is not None:
                 picks[capability] = (pick,)
@@ -142,11 +153,19 @@ def target_set(catalog, profile, old, request, vram):
 def profile_for(catalog, base, model_set):
     """The smallest profile that has every capability of the set, at least `base`."""
     order = ("fast", "quality", "full")
+    needed_2d = {
+        cap for cap, picks in model_set.picks.items() if picks and cap not in OPTIONAL_CAPABILITIES
+    }
+
+    if base.name == ONLY_3D_PROFILE.name:
+        if not needed_2d:
+            return ONLY_3D_PROFILE
+
+        base = catalog.profiles["fast"]
 
     if base.name not in order:
         return base
 
-    needed = {cap for cap, picks in model_set.picks.items() if picks}
     chosen = base
 
     for name in order:
@@ -157,7 +176,7 @@ def profile_for(catalog, base, model_set):
 
         chosen = profile
 
-        if needed <= set(profile.capabilities):
+        if needed_2d <= set(profile.capabilities):
             break
 
     return chosen
@@ -235,7 +254,12 @@ def plan_set_change(catalog, records, models_dir, old, new, profile, legacy=Fals
     leaving = []
 
     try:
-        old_profile = catalog.build_set(profile_for(catalog, catalog.profiles["fast"], old), old)
+        old_base = (
+            ONLY_3D_PROFILE
+            if not any(old.of(c) for c in CAPABILITIES if c not in OPTIONAL_CAPABILITIES)
+            else catalog.profiles["fast"]
+        )
+        old_profile = catalog.build_set(profile_for(catalog, old_base, old), old)
     except ProvisionError:
         old_profile = None
 

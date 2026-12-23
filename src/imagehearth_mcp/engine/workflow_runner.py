@@ -158,7 +158,7 @@ def negative_prompt_applies(workflow):
     return has_negative_node and uses_cfg
 
 
-MARKER = re.compile(r"%[A-Z0-9]+%")
+MARKER = re.compile(r"%[A-Z0-9_]+%")
 
 
 def has_markers(workflow):

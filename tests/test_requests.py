@@ -238,6 +238,7 @@ class McpProtocol(EngineTestCase):
             tools,
             {
                 "create_image",
+                "create_3d",
                 "get_image_job",
                 "cancel_image_job",
                 "list_workflows",

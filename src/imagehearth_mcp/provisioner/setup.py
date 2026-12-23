@@ -35,7 +35,7 @@ PROFILE_ORDER = (
     "mac-full",
 )
 MAX_DRIVES = menu.MAX_SINGLE_KEY - 2
-CAPABILITY_LABELS = {"fast": "fast", "high": "quality", "edit": "editing"}
+CAPABILITY_LABELS = {"fast": "fast", "high": "quality", "edit": "editing", "3d": "3D"}
 UNTESTED_MACOS = (
     "macOS is prepared but has never been run on a real Mac: ComfyUI, ComfyUI-GGUF, "
     "FLUX and Kontext may not work on MPS."
@@ -67,6 +67,32 @@ def propose_profile(detection, catalog):
 
 def choose_profile(args, detection, catalog, interactive, default=None, back_label="Back"):
     """El perfil base. En interactivo, un menú: devuelve el perfil o `menu.BACK`."""
+    if getattr(args, "only_3d", False):
+        forbidden = [
+            flag
+            for flag, attr in (
+                ("--profile", "profile"),
+                ("--fast-models", "fast_models"),
+                ("--quality-models", "quality_models"),
+                ("--quality-model", "quality_model"),
+                ("--edit-models", "edit_models"),
+                ("--loras", "loras"),
+            )
+            if getattr(args, attr, None)
+        ]
+
+        if forbidden:
+            raise ProvisionError(
+                f"--only-3d cannot be combined with {', '.join(forbidden)}."
+            )
+
+        if not catalog.models_with("3d", detection=detection):
+            raise ProvisionError(
+                "No 3D models in the catalog are compatible with this system."
+            )
+
+        return manifest.ONLY_3D_PROFILE
+
     profiles = catalog.profiles_for(detection.system)
     names = ", ".join(profiles)
 
@@ -106,21 +132,38 @@ def choose_profile(args, detection, catalog, interactive, default=None, back_lab
     return answer if answer is menu.BACK else profiles[answer]
 
 
-CAPABILITY_FLAGS = {"fast": "fast_models", "high": "quality_models", "edit": "edit_models"}
-CAPABILITY_OPTIONS = {"fast": "--fast-models", "high": "--quality-models", "edit": "--edit-models"}
+CAPABILITY_FLAGS = {
+    "fast": "fast_models",
+    "high": "quality_models",
+    "edit": "edit_models",
+    "3d": "models_3d",
+}
+CAPABILITY_OPTIONS = {
+    "fast": "--fast-models",
+    "high": "--quality-models",
+    "edit": "--edit-models",
+    "3d": "--3d-models",
+}
 CAPABILITY_TITLES = {
     "fast": "Fast models (quick drafts)",
     "high": "Quality models (detailed images)",
     "edit": "Editing models",
+    "3d": "3D models",
 }
 
 
 def asked_models(args, capability):
-    """The `name[:precision]` list passed for a capability, or None if it wasn't passed."""
+    """The `name[:precision]` list passed for a capability, `()` for `none`, or None."""
     value = getattr(args, CAPABILITY_FLAGS[capability], None)
 
     if capability == "high" and not value:
         value = getattr(args, "quality_model", None)
+
+    if value is None:
+        return None
+
+    if isinstance(value, (list, tuple)) and not value:
+        return () if capability in manifest.OPTIONAL_CAPABILITIES else None
 
     if not value:
         return None
@@ -129,6 +172,10 @@ def asked_models(args, capability):
         value = value.split(",")
 
     texts = [str(part).strip() for part in value if str(part).strip()]
+
+    if capability in manifest.OPTIONAL_CAPABILITIES and [t.lower() for t in texts] == ["none"]:
+        return ()
+
     return texts or None
 
 
@@ -154,7 +201,7 @@ def _with_variant(catalog, capability, texts, variant):
     return found
 
 
-def requested_models(args, catalog, profile, vram, installed=None):
+def requested_models(args, catalog, profile, vram, installed=None, detection=None):
     """The models the arguments ask for, as a selection.Request. Errors come before any question.
 
     A model without a precision keeps the one it has if it is installed; otherwise it gets
@@ -169,7 +216,19 @@ def requested_models(args, catalog, profile, vram, installed=None):
         if texts is None:
             continue
 
-        if capability not in profile.capabilities:
+        if texts == ():
+            if capability in profile.capabilities:
+                raise ProvisionError(
+                    f"The {profile.name} profile needs at least one {capability} model."
+                )
+
+            picks[capability] = ()
+            continue
+
+        if (
+            capability not in profile.capabilities
+            and capability not in manifest.OPTIONAL_CAPABILITIES
+        ):
             have = [
                 name
                 for name, other in catalog.profiles_for("linux").items()
@@ -180,7 +239,12 @@ def requested_models(args, catalog, profile, vram, installed=None):
                 f"{CAPABILITY_OPTIONS[capability]} only applies to {' and '.join(have)}."
             )
 
-        chosen = catalog.parse_picks(capability, _with_variant(catalog, capability, texts, variant), vram)
+        chosen = catalog.parse_picks(
+            capability,
+            _with_variant(catalog, capability, texts, variant),
+            vram,
+            detection=detection,
+        )
 
         for index, text in enumerate(texts):
             have = installed.pick(capability, chosen[index].model) if installed else None
@@ -214,46 +278,85 @@ def model_option_label(info):
     )
 
 
-def model_options(catalog, capability, vram, installed_names=()):
+def model_options(catalog, capability, vram, installed_names=(), detection=None):
     """The menu options of a capability: recommended and installed models are flagged."""
     options = []
 
-    for info in catalog.describe_catalog(capability, vram):
+    for info in catalog.describe_catalog(capability, vram, detection=detection):
         flags = []
 
         if info["name"] in installed_names:
             flags.append("installed")
 
-        detail = ", ".join(
-            f"{item['precision']} {format_size(item['download_bytes'])}"
-            + ("" if item["fits"] else " (needs more GPU memory)")
-            for item in info["precisions"]
-        )
+        if info.get("multiview"):
+            flags.append(f"multiview up to {info['max_references']}")
+
+        detail_parts = [
+            ", ".join(
+                f"{item['precision']} {format_size(item['download_bytes'])}"
+                + ("" if item["fits"] else " (needs more GPU memory)")
+                for item in info["precisions"]
+            )
+        ]
+
+        if info.get("output_type"):
+            kind = {
+                "pbr": "PBR materials & textures",
+                "basic_texture": "vertex color / basic texture",
+                "geometry_only": "clean geometry only (no texture)",
+            }.get(info["output_type"], info["output_type"])
+            detail_parts[0] += f" · {kind} · {', '.join(info.get('formats', ()))}"
 
         if any(item["fits"] is False for item in info["precisions"]) and not any(
             item["fits"] for item in info["precisions"]
         ):
-            detail += f"\nWARNING: needs at least {info['precisions'][0]['min_vram_mib']} MiB of GPU memory"
+            detail_parts.append(
+                f"WARNING: needs at least {info['precisions'][0]['min_vram_mib']} MiB of GPU memory"
+            )
+
+        if info.get("license_notice"):
+            detail_parts.append(f"LICENSE NOTICE: {info['license_notice']}")
 
         label = model_option_label(info)
         label += f"  [{', '.join(flags)}]" if flags else ""
-        options.append(menu.Option(info["name"], label, detail, recommended=info["recommended"]))
+        options.append(
+            menu.Option(info["name"], label, "\n".join(detail_parts), recommended=info["recommended"])
+        )
 
     return options
 
 
-def choose_models(catalog, capability, vram, installed_names, default, back_label="Back"):
+def choose_models(
+    catalog,
+    capability,
+    vram,
+    installed_names,
+    default,
+    back_label="Back",
+    *,
+    optional=False,
+    detection=None,
+):
     """The models of a capability, by multiple selection. `menu.BACK` goes back."""
-    options = model_options(catalog, capability, vram, installed_names)
+    options = model_options(catalog, capability, vram, installed_names, detection=detection)
 
     if default is None:
-        default = list(installed_names) or [
-            item.key for item in options if item.recommended
-        ] or [options[0].key]
+        if optional:
+            default = list(installed_names)
+        else:
+            default = list(installed_names) or [
+                item.key for item in options if item.recommended
+            ] or [options[0].key]
+
+    title = (
+        f"{CAPABILITY_TITLES[capability]} (optional — mark one or more, or leave empty to skip):"
+        if optional
+        else f"{CAPABILITY_TITLES[capability]} (mark one or more):"
+    )
 
     while True:
         answer = menu.choose_many(
-            f"{CAPABILITY_TITLES[capability]} (mark one or more):",
+            title,
             options,
             back_label=back_label,
             default=default,
@@ -262,7 +365,7 @@ def choose_models(catalog, capability, vram, installed_names, default, back_labe
         if answer is menu.BACK:
             return menu.BACK
 
-        if answer:
+        if answer or optional:
             return tuple(answer)
 
         print("Choose at least one model.")
@@ -384,7 +487,12 @@ def choose_mode(args, detection, records, interactive, default=None, back_label=
         return ATTACHED, path, detect.DESKTOP_PORT if desktop else config.COMFY_PORT
 
     if args.managed:
-        return MANAGED, default_dir, config.COMFY_PORT
+        managed_dir = (
+            Path(records.comfy_dir)
+            if records.mode == MANAGED and records.comfy_dir
+            else default_dir
+        )
+        return MANAGED, managed_dir, config.COMFY_PORT
 
     if records.mode:
         return records.mode, Path(records.comfy_dir), config.COMFY_PORT
@@ -494,6 +602,18 @@ def show_summary(
     for entry in licenses:
         print(f"  {entry.name}\n    {entry.url}\n    {entry.summary}")
 
+    if profile.model_set is not None:
+        notices = []
+
+        for _cap, pick in profile.model_set.all():
+            entry = catalog.catalog.get(pick.model)
+
+            if entry is not None and entry.license_notice and (entry.title, entry.license_notice) not in notices:
+                notices.append((entry.title, entry.license_notice))
+
+        for title, notice in notices:
+            print(f"\n  IMPORTANT LICENSE NOTICE ({title}):\n    {notice}")
+
     print()
 
 
@@ -552,7 +672,7 @@ def require_experimental(args, detection):
         print(f"WARNING: {UNTESTED_MACOS}")
 
 
-def install_nodes(args, profile, comfy_dir, records, mode, interactive):
+def install_nodes(args, profile, comfy_dir, records, mode, interactive, torch=None):
     """Los nodos que necesita el perfil. En un ComfyUI ajeno hace falta permiso."""
     for node in profile.nodes:
         allowed = mode == MANAGED or args.install_node
@@ -560,7 +680,9 @@ def install_nodes(args, profile, comfy_dir, records, mode, interactive):
         if not allowed and interactive:
             allowed = menu.confirm(f"Install {node.folder}, which this profile needs, in {comfy_dir}?")
 
-        if not comfyui.install_custom_node(node, comfy_dir, records, allowed):
+        kwargs = {"torch": torch} if getattr(node, "use_torch_index", False) else {}
+
+        if not comfyui.install_custom_node(node, comfy_dir, records, allowed, **kwargs):
             raise ProvisionError(
                 f"The {profile.name} profile needs {node.folder}, which was not "
                 "installed. Add --install-node to allow it."
@@ -599,6 +721,9 @@ def _claim_folder(records, folder):
 
 
 def _higher_profile(current, new):
+    if new == manifest.ONLY_3D_PROFILE.name:
+        return current if current in PROFILE_ORDER else new
+
     if current not in PROFILE_ORDER:
         return new
 
@@ -792,6 +917,7 @@ class _Run:
         asked_loras = getattr(args, "loras", None)
         # None: not asked for, the LoRAs are left as they are.
         self.lora_arg = None if asked_loras is None else parse_loras(asked_loras, catalog)
+        self._noted_no_3d = False
 
     def models_dir(self, comfy_dir):
         args = self.args
@@ -906,7 +1032,7 @@ class _Run:
 
     def effective_base(self, base):
         """A run never lowers the profile: the higher of the recorded one and the chosen one."""
-        return self.catalog.profiles[_higher_profile(self.records.profile, base.name)]
+        return self.catalog.profile_or_3d(_higher_profile(self.records.profile, base.name))
 
     def asks_mode(self):
         args = self.args
@@ -919,7 +1045,11 @@ class _Run:
         )
 
     def asks_profile(self):
-        return self.interactive and not self.args.profile
+        return (
+            self.interactive
+            and not self.args.profile
+            and not getattr(self.args, "only_3d", False)
+        )
 
     def asks_review(self, answers):
         """La confirmación final: licencias y, con un cambio de modelos, ese cambio."""
@@ -943,20 +1073,40 @@ class _Run:
 
     def asks_models(self, capability, base):
         """Whether the step that marks the models of a capability is asked."""
-        return bool(
-            self.interactive
-            and base is not None
-            and not base.fixed
-            and capability in base.capabilities
-            and asked_models(self.args, capability) is None
-        )
+        if (
+            not self.interactive
+            or base is None
+            or base.fixed
+            or asked_models(self.args, capability) is not None
+        ):
+            return False
+
+        if capability == "3d":
+            compatible = self.catalog.models_with("3d", detection=self.detection)
+
+            if not compatible:
+                if not self._noted_no_3d:
+                    print(
+                        "Note: skipping 3D models because none of the catalog 3D models are "
+                        "supported on this platform."
+                    )
+                    self._noted_no_3d = True
+
+                return False
+
+            return True
+
+        return capability in base.capabilities
 
     def picked(self, answers, capability):
-        """The names marked in a capability's step for the current profile, or None."""
+        """The names marked in a capability's step for the current profile, or None if unasked."""
         if answers.base is None or answers.picks_for != answers.base.name:
             return None
 
-        return answers.picks.get(capability) or None
+        if capability not in answers.picks:
+            return None
+
+        return answers.picks[capability]
 
     def options_count(self, capability, name):
         model = self.catalog.catalog[name]
@@ -966,13 +1116,24 @@ class _Run:
         """What the arguments and the answers ask for, as a selection.Request."""
         base = answers.base
         installed = self.installed(answers.mode[1]) if answers.mode else None
-        found = requested_models(self.args, self.catalog, base, self.vram, installed)
+        found = requested_models(
+            self.args, self.catalog, base, self.vram, installed, detection=self.detection
+        )
         picks, defaults = dict(found.picks), dict(found.defaults)
 
-        for capability in base.capabilities:
+        for capability in (*base.capabilities, *manifest.OPTIONAL_CAPABILITIES):
+            if capability in picks:
+                continue
+
             names = self.picked(answers, capability)
 
-            if capability in picks or not names:
+            if names is None:
+                continue
+
+            if not names:
+                if capability in manifest.OPTIONAL_CAPABILITIES and capability not in base.capabilities:
+                    picks[capability] = ()
+
                 continue
 
             chosen = []
@@ -1023,7 +1184,9 @@ class _Run:
         else:
             request = self.request(answers)
             effective = self.effective_base(base)
-            target = selection.target_set(self.catalog, effective, old, request, self.vram)
+            target = selection.target_set(
+                self.catalog, effective, old, request, self.vram, detection=self.detection
+            )
             effective = selection.profile_for(self.catalog, effective, target)
             profile = self.catalog.build_set(effective, target)
 
@@ -1108,9 +1271,9 @@ class _Run:
 
         base = answers.base
 
-        for capability in manifest.CAPABILITIES:
+        def _append_capability_steps(capability):
             if not self.asks_models(capability, base):
-                continue
+                return
 
             found.append(("models", capability))
             names = self.picked(answers, capability)
@@ -1122,8 +1285,15 @@ class _Run:
             if names and len(names) > 1:
                 found.append(("default", capability))
 
+        for capability in manifest.CAPABILITIES:
+            if capability not in manifest.OPTIONAL_CAPABILITIES:
+                _append_capability_steps(capability)
+
         if self.asks_loras(answers):
             found.append("loras")
+
+        for capability in manifest.OPTIONAL_CAPABILITIES:
+            _append_capability_steps(capability)
 
         if self.asks_review(answers):
             found.append("review")
@@ -1203,8 +1373,19 @@ def _ask_step(run, answers, name, back_label):
         capability = name[1]
         installed = run.installed(answers.mode[1])
         have = [pick.model for pick in installed.of(capability)] if installed else []
+        optional = (
+            capability in manifest.OPTIONAL_CAPABILITIES
+            and base.name != manifest.ONLY_3D_PROFILE.name
+        )
         result = choose_models(
-            run.catalog, capability, run.vram, have, run.picked(answers, capability), back_label
+            run.catalog,
+            capability,
+            run.vram,
+            have,
+            run.picked(answers, capability),
+            back_label,
+            optional=optional,
+            detection=run.detection,
         )
 
         if result is not menu.BACK:
@@ -1351,7 +1532,8 @@ def _say_recommended(run, answers, plan):
             f"\n{CAPABILITY_TITLES[capability].split(' (')[0]}: "
             f"{run.catalog.catalog[pick.model].title} {pick.precision}, recommended for "
             f"{run.vram or 'unknown'} MiB of GPU memory. Choose others with "
-            f"{CAPABILITY_OPTIONS[capability]} ({', '.join(run.catalog.models_with(capability))})."
+            f"{CAPABILITY_OPTIONS[capability]} "
+            f"({', '.join(run.catalog.models_with(capability, detection=run.detection))})."
         )
 
 
@@ -1465,7 +1647,7 @@ def _setup(args):
     else:
         install_attached(args, comfy_dir, records, interactive)
 
-    install_nodes(args, profile, comfy_dir, records, mode, interactive)
+    install_nodes(args, profile, comfy_dir, records, mode, interactive, torch=torch)
 
     if args.models_dir:
         block = comfyui.write_extra_model_paths(comfy_dir, models_dir, records)

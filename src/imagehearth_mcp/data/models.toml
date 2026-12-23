@@ -2,9 +2,9 @@
 # cambiar una versión aquí es lo que hace que `update` la aplique.
 
 [comfyui]
-version = "0.43.0"
-url = "https://github.com/Comfy-Org/ComfyUI/archive/refs/tags/v0.43.0.tar.gz"
-sha256 = "8a496a7d82bd343cafdb2b867857fe8c5140e3cd9ec5cf46c6277ccb7466f202"
+version = "0.49.0"
+url = "https://github.com/Comfy-Org/ComfyUI/archive/refs/tags/v0.49.0.tar.gz"
+sha256 = "51868dcbf3f88a8eaa6f5f4d9d302f36d306ac916adce5eaff59b3e7bffc7ba6"
 license = "comfyui"
 # ComfyUI (0,2 GB) y su entorno con PyTorch CUDA (7 GB).
 install_bytes = 7200000000
@@ -91,6 +91,28 @@ sha256 = "688126d5c2b8c4ff061f56b23c3c6791ac01dc366e98d41ef1aaef374c36f283"
 license = "apache-2"
 packages = ["gguf==0.19.0", "sentencepiece==0.2.2", "protobuf==7.36.2"]
 
+[nodes.comfyui-3d-rocm]
+folder = "ComfyUI-3D-rocm"
+url = "https://github.com/TwelveNights/ComfyUI-3D-rocm/archive/c7f88c0bb72fcc007a38b3018b36aef620d88901.tar.gz"
+sha256 = "882c62efb253f4e568e029f4f2b75888f3fd59fb77479a4701c964f504153d16"
+license = "apache-2"
+packages = ["diffusers==0.35.2", "jaxtyping==0.3.11", "omegaconf==2.4.0", "scikit-image==0.26.0", "trimesh==5.2.6", "xatlas==0.0.11", "opencv-python-headless==5.1.0.95", "fast-simplification==0.2.0", "typeguard==4.7.0"]
+
+[nodes.comfyui-sf3d]
+folder = "ComfyUI-StableFast3D"
+url = "https://github.com/AngmarX-dev/ComfyUI-StableFast3D/archive/61045f7a5ebbdd4a69e89dbc2db086ba69db1006.tar.gz"
+sha256 = "eff16d61837eb283f9ca56677121555385af4ce04e051eae6ae25a439e567241"
+license = "mit"
+packages = ["jaxtyping==0.3.11", "omegaconf==2.4.0", "open-clip-torch==4.3.0", "trimesh==5.2.6", "gpytoolbox==0.3.8", "pynanoinstantmeshes==0.0.3"]
+
+[nodes.comfyui-hi3dgen]
+folder = "ComfyUI-Hi3DGen"
+url = "https://github.com/Stable-X/ComfyUI-Hi3DGen/archive/99621aa48dd05203bee91cf3d5813669e0b5721d.tar.gz"
+sha256 = "9266f9a727b03a140bf844c8b69060f2d3a72ff2517251e2d8696970ff72f919"
+license = "mit"
+use_torch_index = true
+packages = ["diffusers==0.35.2", "accelerate==1.15.0", "easydict==1.15", "opencv-python-headless==5.1.0.95", "plyfile==1.1.5", "trimesh==5.2.6", "imageio==2.38.0", "rembg==2.0.70", "onnxruntime==1.32.0", "spconv-cu126==2.3.8", "xformers==0.0.36", "mslk>=1.3.0"]
+
 [licenses.comfyui]
 name = "GPL-3.0"
 url = "https://github.com/Comfy-Org/ComfyUI/blob/master/LICENSE"
@@ -131,6 +153,17 @@ summary = "Permissive license."
 name = "Llama 3.1 Community License"
 url = "https://www.llama.com/llama3_1/license/"
 summary = "HiDream uses Llama 3.1 8B as a text encoder. Commercial use is allowed with conditions (a separate license above 700 million monthly users) and you must show \"Built with Llama\" when you redistribute it."
+
+[licenses.dinov3]
+name = "Meta DINOv3 License"
+url = "https://ai.meta.com/resources/models-and-libraries/dinov3-license/"
+summary = "Permits commercial use with attribution and prohibited-use restrictions (no military, nuclear, espionage, weapons or ITAR uses)."
+
+[licenses.pixal3d-non-commercial]
+commercial = false
+name = "Pixal3D Non-Commercial / Research Notice"
+url = "https://huggingface.co/Comfy-Org/Pixal3D"
+summary = "Restricted to non-commercial and academic/research use in ImageHearth (includes Meta DINOv3 encoder components). Do not use Pixal3D or its 3D outputs commercially."
 
 [[models]]
 name = "sdxl_turbo"
@@ -789,6 +822,435 @@ sha256 = "07951f61941a81e236cbd4a9b6f250d49626b3ba518f260135bf2e01a87cf1c8"
 license = "apache-2"
 requires = ["qwen25vl_fp8", "qwen_image_vae"]
 
+# ---- Phase 17: 3D generation models and shared auxiliary weights.
+
+[[models]]
+name = "birefnet"
+repo = "Comfy-Org/BiRefNet"
+revision = "884af709e9b795d89dafbf97f29c8d6a2386f5c6"
+filename = "background_removal/birefnet.safetensors"
+dest = "background_removal/birefnet.safetensors"
+bytes = 444473596
+sha256 = "9ab37426bf4de0567af6b5d21b16151357149139362e6e8992021b8ce356a154"
+license = "mit"
+
+[[models]]
+name = "moge_2_vitl_normal"
+repo = "Comfy-Org/MoGe"
+revision = "1484985258ba7ef45c314144fcf0e90924ffbf44"
+filename = "geometry_estimation/moge_2_vitl_normal_fp16.safetensors"
+dest = "geometry_estimation/moge_2_vitl_normal_fp16.safetensors"
+bytes = 661859924
+sha256 = "cb1a692d03235671e959e81360d7b4d9f44aefadb1f852d6ca6aa17799d5e31f"
+license = "mit"
+
+[[models]]
+name = "dino_v3_L_naf"
+repo = "Comfy-Org/Pixal3D"
+revision = "18e1dedea2294d98e81a74897e6e760fb268ac07"
+filename = "clip_vision/dino_v3_L_naf_fp32.safetensors"
+dest = "clip_vision/dino_v3_L_naf_fp32.safetensors"
+bytes = 1215214176
+sha256 = "4ad2ec4e0879a5b5b04cd97325cc37da954a7b6edca5170b86510f17f2b2290f"
+license = "dinov3"
+
+[[models]]
+name = "trellis_2_shape_vae"
+repo = "Comfy-Org/TRELLIS.2"
+revision = "430a9d09b2416687018c8fe8edced2ad4858a439"
+filename = "vae/trellis_2_shape_vae_bf16.safetensors"
+dest = "vae/trellis_2_shape_vae_bf16.safetensors"
+bytes = 1095844024
+sha256 = "de0cb4949a76c59ee5c091a995a69bcc8c51d5aeda939f0c641a50d2a72341f4"
+license = "mit"
+
+[[models]]
+name = "trellis_2_texture_vae"
+repo = "Comfy-Org/TRELLIS.2"
+revision = "430a9d09b2416687018c8fe8edced2ad4858a439"
+filename = "vae/trellis_2_texture_vae_bf16.safetensors"
+dest = "vae/trellis_2_texture_vae_bf16.safetensors"
+bytes = 948461364
+sha256 = "714e5ebf094a610e12a8e3b5175c18a62f37f6ea4218acb6073644456b73ab0e"
+license = "mit"
+
+[[models]]
+name = "triposr"
+repo = "stabilityai/TripoSR"
+revision = "5b521936b01fbe1890f6f9baed0254ab6351c04a"
+filename = "model.ckpt"
+dest = "triposr/TripoSR/model.ckpt"
+bytes = 1677246742
+sha256 = "429e2c6b22a0923967459de24d67f05962b235f79cde6b032aa7ed2ffcd970ee"
+license = "mit"
+requires = ["triposr_config", "birefnet"]
+
+[[models]]
+name = "triposr_config"
+repo = "stabilityai/TripoSR"
+revision = "5b521936b01fbe1890f6f9baed0254ab6351c04a"
+filename = "config.yaml"
+dest = "triposr/TripoSR/config.yaml"
+bytes = 987
+sha256 = "74ca708ce086bf68e97709ea6b3d91f14717921c04691e84043f0eb8fcc68e62"
+license = "mit"
+
+[[models]]
+name = "sf3d"
+repo = "cocktailpeanut/sf3d"
+revision = "d1dc7977a803a0ccaa69b796e97fc5e321430112"
+filename = "model.safetensors"
+dest = "diffusion_models/stable-fast-3d.safetensors"
+bytes = 4024289892
+sha256 = "a3416e1cf654e7d4f5e75f116cec2c3f0a14501a77d30c2f6068bbda178de388"
+license = "sai-community"
+requires = ["birefnet"]
+
+[[models]]
+name = "triposg"
+repo = "VAST-AI/TripoSG"
+revision = "2c1c516d22d58db486a058d98d31bb6177344e06"
+filename = "transformer/diffusion_pytorch_model.safetensors"
+dest = "triposg/TripoSG/transformer/diffusion_pytorch_model.safetensors"
+bytes = 5758280104
+sha256 = "9192b5923f7b605b394192809aa2ceb73bf0f4009674d8e3b999b45bb97d4bf2"
+license = "mit"
+requires = [
+    "triposg_image_encoder",
+    "triposg_vae",
+    "triposg_index",
+    "triposg_fe_config",
+    "triposg_ie_config",
+    "triposg_sch_config",
+    "triposg_tr_config",
+    "triposg_vae_config",
+    "birefnet",
+]
+
+[[models]]
+name = "triposg_image_encoder"
+repo = "VAST-AI/TripoSG"
+revision = "2c1c516d22d58db486a058d98d31bb6177344e06"
+filename = "image_encoder_dinov2/model.safetensors"
+dest = "triposg/TripoSG/image_encoder_dinov2/model.safetensors"
+bytes = 1217522888
+sha256 = "399fba97a95f22c36834418bc69373364a99af3a1153da1c0fb31db567c92e23"
+license = "mit"
+
+[[models]]
+name = "triposg_vae"
+repo = "VAST-AI/TripoSG"
+revision = "2c1c516d22d58db486a058d98d31bb6177344e06"
+filename = "vae/diffusion_pytorch_model.safetensors"
+dest = "triposg/TripoSG/vae/diffusion_pytorch_model.safetensors"
+bytes = 970685468
+sha256 = "a2e667c24927a5a35e5f19fcb4c75890e9399aa966b6db8131d7df733a750c8b"
+license = "mit"
+
+[[models]]
+name = "triposg_index"
+repo = "VAST-AI/TripoSG"
+revision = "2c1c516d22d58db486a058d98d31bb6177344e06"
+filename = "model_index.json"
+dest = "triposg/TripoSG/model_index.json"
+bytes = 525
+sha256 = "750af638d10fc67a5f43d19ef0a0d1d3d446174e24b73bddd0a49226016c80c2"
+license = "mit"
+
+[[models]]
+name = "triposg_fe_config"
+repo = "VAST-AI/TripoSG"
+revision = "2c1c516d22d58db486a058d98d31bb6177344e06"
+filename = "feature_extractor_dinov2/preprocessor_config.json"
+dest = "triposg/TripoSG/feature_extractor_dinov2/preprocessor_config.json"
+bytes = 436
+sha256 = "14e780d86fa1861f8751f868d7f45425b5feb55c38ca26f152ca5097ab30f828"
+license = "mit"
+
+[[models]]
+name = "triposg_ie_config"
+repo = "VAST-AI/TripoSG"
+revision = "2c1c516d22d58db486a058d98d31bb6177344e06"
+filename = "image_encoder_dinov2/config.json"
+dest = "triposg/TripoSG/image_encoder_dinov2/config.json"
+bytes = 1104
+sha256 = "8ed81b0d5ffd2c8b2cecd7dc1326d3eefa409bc9d525537b6b2a3c70a992fd02"
+license = "mit"
+
+[[models]]
+name = "triposg_sch_config"
+repo = "VAST-AI/TripoSG"
+revision = "2c1c516d22d58db486a058d98d31bb6177344e06"
+filename = "scheduler/scheduler_config.json"
+dest = "triposg/TripoSG/scheduler/scheduler_config.json"
+bytes = 158
+sha256 = "ea7c9b4d502dcaba97cd85291cfd7dbd3c6c82cbc4c775af5c6d9224864279c9"
+license = "mit"
+
+[[models]]
+name = "triposg_tr_config"
+repo = "VAST-AI/TripoSG"
+revision = "2c1c516d22d58db486a058d98d31bb6177344e06"
+filename = "transformer/config.json"
+dest = "triposg/TripoSG/transformer/config.json"
+bytes = 191
+sha256 = "54ad779e68f9bc7303122cdf291f6db48dec7c67e41d28c05ac359daf914128a"
+license = "mit"
+
+[[models]]
+name = "triposg_vae_config"
+repo = "VAST-AI/TripoSG"
+revision = "2c1c516d22d58db486a058d98d31bb6177344e06"
+filename = "vae/config.json"
+dest = "triposg/TripoSG/vae/config.json"
+bytes = 335
+sha256 = "2fb6ba9b364d42c9681879dca0f7edcb978f2db974a1ca4b15d28f9b15a5baed"
+license = "mit"
+
+[[models]]
+name = "hi3dgen"
+repo = "Stable-X/trellis-normal-v0-1"
+revision = "fdfac1d0e0cb3f86adcac69239c1abdd82228e17"
+filename = "ckpts/slat_flow_normal_dit_L_64l8p2_fp16.safetensors"
+dest = "checkpoints/trellis-normal-v0-1/ckpts/slat_flow_normal_dit_L_64l8p2_fp16.safetensors"
+bytes = 1200919136
+sha256 = "f9a5896bba3b876e0560fc4a19c335d171b97502e7358b026260b76e0c4557dc"
+license = "mit"
+requires = [
+    "hi3dgen_ss_flow",
+    "hi3dgen_ss_dec",
+    "hi3dgen_mesh_dec",
+    "hi3dgen_pipe_cfg",
+    "hi3dgen_slat_flow_cfg",
+    "hi3dgen_ss_flow_cfg",
+    "hi3dgen_ss_dec_cfg",
+    "hi3dgen_mesh_dec_cfg",
+    "hi3dgen_yoso_unet",
+    "hi3dgen_yoso_controlnet",
+    "hi3dgen_yoso_vae",
+    "hi3dgen_yoso_index",
+    "hi3dgen_yoso_unet_cfg",
+    "hi3dgen_yoso_cn_cfg",
+    "hi3dgen_yoso_vae_cfg",
+    "dinov2_reg",
+    "dinov2_reg_cfg",
+    "birefnet",
+]
+
+[[models]]
+name = "hi3dgen_ss_flow"
+repo = "Stable-X/trellis-normal-v0-1"
+revision = "fdfac1d0e0cb3f86adcac69239c1abdd82228e17"
+filename = "ckpts/ss_flow_normal_dit_L_16l8_fp16.safetensors"
+dest = "checkpoints/trellis-normal-v0-1/ckpts/ss_flow_normal_dit_L_16l8_fp16.safetensors"
+bytes = 1119525912
+sha256 = "b5f9f3aafead23fe5ee49ca01e57fcc0c3e0345635c05a0d83b39a7e5ccaf281"
+license = "mit"
+
+[[models]]
+name = "hi3dgen_ss_dec"
+repo = "Stable-X/trellis-normal-v0-1"
+revision = "fdfac1d0e0cb3f86adcac69239c1abdd82228e17"
+filename = "ckpts/ss_dec_conv3d_16l8_fp16.safetensors"
+dest = "checkpoints/trellis-normal-v0-1/ckpts/ss_dec_conv3d_16l8_fp16.safetensors"
+bytes = 147591972
+sha256 = "1c76d4a40519aa2d711cc263a8404105231ac26db31d946bed48b84fee79009a"
+license = "mit"
+
+[[models]]
+name = "hi3dgen_mesh_dec"
+repo = "Stable-X/trellis-normal-v0-1"
+revision = "fdfac1d0e0cb3f86adcac69239c1abdd82228e17"
+filename = "ckpts/slat_dec_mesh_swin8_B_64l8m256c_fp16.safetensors"
+dest = "checkpoints/trellis-normal-v0-1/ckpts/slat_dec_mesh_swin8_B_64l8m256c_fp16.safetensors"
+bytes = 181903412
+sha256 = "3e87aba94b5786407eb06d0502c1ed0885a0027a3f2b8537bfe15b0a92c01859"
+license = "mit"
+
+[[models]]
+name = "hi3dgen_pipe_cfg"
+repo = "Stable-X/trellis-normal-v0-1"
+revision = "fdfac1d0e0cb3f86adcac69239c1abdd82228e17"
+filename = "pipeline.json"
+dest = "checkpoints/trellis-normal-v0-1/pipeline.json"
+bytes = 1847
+sha256 = "6522730dc55018bca3b786da265ce233b5ad701edb7710e8e456a6a4c9e4e060"
+license = "mit"
+
+[[models]]
+name = "hi3dgen_slat_flow_cfg"
+repo = "Stable-X/trellis-normal-v0-1"
+revision = "fdfac1d0e0cb3f86adcac69239c1abdd82228e17"
+filename = "ckpts/slat_flow_normal_dit_L_64l8p2_fp16.json"
+dest = "checkpoints/trellis-normal-v0-1/ckpts/slat_flow_normal_dit_L_64l8p2_fp16.json"
+bytes = 442
+sha256 = "c0a9bd57227f55cf75ff02562c27bb05c50174f06955f56a79dea2982fd7a8f9"
+license = "mit"
+
+[[models]]
+name = "hi3dgen_ss_flow_cfg"
+repo = "Stable-X/trellis-normal-v0-1"
+revision = "fdfac1d0e0cb3f86adcac69239c1abdd82228e17"
+filename = "ckpts/ss_flow_normal_dit_L_16l8_fp16.json"
+dest = "checkpoints/trellis-normal-v0-1/ckpts/ss_flow_normal_dit_L_16l8_fp16.json"
+bytes = 385
+sha256 = "bf69161da7ece9a87394dd4441f0cfa6d4261696a214a8f68388c81fa9a6b5b7"
+license = "mit"
+
+[[models]]
+name = "hi3dgen_ss_dec_cfg"
+repo = "Stable-X/trellis-normal-v0-1"
+revision = "fdfac1d0e0cb3f86adcac69239c1abdd82228e17"
+filename = "ckpts/ss_dec_conv3d_16l8_fp16.json"
+dest = "checkpoints/trellis-normal-v0-1/ckpts/ss_dec_conv3d_16l8_fp16.json"
+bytes = 245
+sha256 = "646781293f1cda74720de85d1cef50a957fb4aebd9a4bd014e454e32f2330ac5"
+license = "mit"
+
+[[models]]
+name = "hi3dgen_mesh_dec_cfg"
+repo = "Stable-X/trellis-normal-v0-1"
+revision = "fdfac1d0e0cb3f86adcac69239c1abdd82228e17"
+filename = "ckpts/slat_dec_mesh_swin8_B_64l8m256c_fp16.json"
+dest = "checkpoints/trellis-normal-v0-1/ckpts/slat_dec_mesh_swin8_B_64l8m256c_fp16.json"
+bytes = 372
+sha256 = "293900795cb69cc972d1a20a4940ee12f7e007952c2ae92d128dda91b96ac317"
+license = "mit"
+
+[[models]]
+name = "hi3dgen_yoso_unet"
+repo = "Stable-X/yoso-normal-v1-8-1"
+revision = "4dd7d000d76febb68254ebe27251c2cb79dc1c2a"
+filename = "unet/diffusion_pytorch_model.fp16.safetensors"
+dest = "diffusers/yoso-normal-v1-8-1/unet/diffusion_pytorch_model.fp16.safetensors"
+bytes = 1731904736
+sha256 = "ac542d8fe8e94768c005445c75fd1105b33a1d4064c90b63fb39f4770396bdf1"
+license = "apache-2"
+
+[[models]]
+name = "hi3dgen_yoso_controlnet"
+repo = "Stable-X/yoso-normal-v1-8-1"
+revision = "4dd7d000d76febb68254ebe27251c2cb79dc1c2a"
+filename = "controlnet/diffusion_pytorch_model.fp16.safetensors"
+dest = "diffusers/yoso-normal-v1-8-1/controlnet/diffusion_pytorch_model.fp16.safetensors"
+bytes = 728496840
+sha256 = "21480dc74282a13d663da0afaf4b454d03b469045742560cf3f5e9527cd98361"
+license = "apache-2"
+
+[[models]]
+name = "hi3dgen_yoso_vae"
+repo = "Stable-X/yoso-normal-v1-8-1"
+revision = "4dd7d000d76febb68254ebe27251c2cb79dc1c2a"
+filename = "vae/diffusion_pytorch_model.fp16.safetensors"
+dest = "diffusers/yoso-normal-v1-8-1/vae/diffusion_pytorch_model.fp16.safetensors"
+bytes = 167335342
+sha256 = "3e4c08995484ee61270175e9e7a072b66a6e4eeb5f0c266667fe1f45b90daf9a"
+license = "apache-2"
+
+[[models]]
+name = "hi3dgen_yoso_index"
+repo = "Stable-X/yoso-normal-v1-8-1"
+revision = "4dd7d000d76febb68254ebe27251c2cb79dc1c2a"
+filename = "model_index.json"
+dest = "diffusers/yoso-normal-v1-8-1/model_index.json"
+bytes = 294
+sha256 = "c50f0f828e5a512e48b251465de53bf009b0b8e0cdd29e95b83fa88e8262e7ce"
+license = "apache-2"
+
+[[models]]
+name = "hi3dgen_yoso_unet_cfg"
+repo = "Stable-X/yoso-normal-v1-8-1"
+revision = "4dd7d000d76febb68254ebe27251c2cb79dc1c2a"
+filename = "unet/config.json"
+dest = "diffusers/yoso-normal-v1-8-1/unet/config.json"
+bytes = 1867
+sha256 = "714de17e7a2b8dbe837eb66c9ebb3fc0ddb4168c5add94a06d3f4705d84dfaf6"
+license = "apache-2"
+
+[[models]]
+name = "hi3dgen_yoso_cn_cfg"
+repo = "Stable-X/yoso-normal-v1-8-1"
+revision = "4dd7d000d76febb68254ebe27251c2cb79dc1c2a"
+filename = "controlnet/config.json"
+dest = "diffusers/yoso-normal-v1-8-1/controlnet/config.json"
+bytes = 1355
+sha256 = "08bd0d32f13da08d17a1d181fcd95f88ad210a0aaf4dada791e27c734f2b1388"
+license = "apache-2"
+
+[[models]]
+name = "hi3dgen_yoso_vae_cfg"
+repo = "Stable-X/yoso-normal-v1-8-1"
+revision = "4dd7d000d76febb68254ebe27251c2cb79dc1c2a"
+filename = "vae/config.json"
+dest = "diffusers/yoso-normal-v1-8-1/vae/config.json"
+bytes = 702
+sha256 = "8de04463023da8ed47b49e099158e69d8ff3e4a13f9b5e1619be6a2f6671d693"
+license = "apache-2"
+
+[[models]]
+name = "dinov2_reg"
+repo = "facebook/dinov2-with-registers-large"
+revision = "e4c89a4e05589de9b3e188688a303d0f3c04d0f3"
+filename = "model.safetensors"
+dest = "classifiers/dinov2-with-registers-large/model.safetensors"
+bytes = 1217539376
+sha256 = "edccedab2c4e164e80833096de89a32a6e8d7365870499a066a61dbc8894b42b"
+license = "apache-2"
+
+[[models]]
+name = "dinov2_reg_cfg"
+repo = "facebook/dinov2-with-registers-large"
+revision = "e4c89a4e05589de9b3e188688a303d0f3c04d0f3"
+filename = "config.json"
+dest = "classifiers/dinov2-with-registers-large/config.json"
+bytes = 1003
+sha256 = "03eee42f646659a9480f8911a81fdd81efeedd7ff39083c8e36398068daf72f5"
+license = "apache-2"
+
+[[models]]
+name = "trellis_2_bf16"
+repo = "Comfy-Org/TRELLIS.2"
+revision = "430a9d09b2416687018c8fe8edced2ad4858a439"
+filename = "diffusion_models/trellis_2_bf16.safetensors"
+dest = "diffusion_models/trellis_2_bf16.safetensors"
+bytes = 10338297616
+sha256 = "bf8ebe29f2d73722ca8a17b7aa65ef07650eb26d04799ae600482058f96921b5"
+license = "mit"
+requires = ["birefnet", "dino_v3_L_naf", "trellis_2_shape_vae", "trellis_2_texture_vae"]
+
+[[models]]
+name = "trellis_2_int8"
+repo = "Comfy-Org/TRELLIS.2"
+revision = "430a9d09b2416687018c8fe8edced2ad4858a439"
+filename = "diffusion_models/trellis_2_int8_convrot.safetensors"
+dest = "diffusion_models/trellis_2_int8_convrot.safetensors"
+bytes = 5253048192
+sha256 = "d01952ad137213f6a868f86b6b877026276f84af5eec23069217475a0bad3a31"
+license = "mit"
+requires = ["birefnet", "dino_v3_L_naf", "trellis_2_shape_vae", "trellis_2_texture_vae"]
+
+[[models]]
+name = "pixal3d_bf16"
+repo = "Comfy-Org/Pixal3D"
+revision = "18e1dedea2294d98e81a74897e6e760fb268ac07"
+filename = "diffusion_models/pixal3d_bf16.safetensors"
+dest = "diffusion_models/pixal3d_bf16.safetensors"
+bytes = 10999317704
+sha256 = "5f3cd67b7ff9104d810754bcd89e47a6c2393e41f8c0a808d0dead37802d85fe"
+license = "pixal3d-non-commercial"
+requires = ["birefnet", "dino_v3_L_naf", "moge_2_vitl_normal", "trellis_2_shape_vae", "trellis_2_texture_vae"]
+
+[[models]]
+name = "pixal3d_int8"
+repo = "Comfy-Org/Pixal3D"
+revision = "18e1dedea2294d98e81a74897e6e760fb268ac07"
+filename = "diffusion_models/pixal3d_int8_convrot.safetensors"
+dest = "diffusion_models/pixal3d_int8_convrot.safetensors"
+bytes = 5584555824
+sha256 = "4621eac3b715484f79303c7152af641fe0b2b14f4d0e3d394fd6922d00f955ec"
+license = "pixal3d-non-commercial"
+requires = ["birefnet", "dino_v3_L_naf", "moge_2_vitl_normal", "trellis_2_shape_vae", "trellis_2_texture_vae"]
+
 # ---- Catalog by capability (phase 15). One entry per model: the capabilities it has and
 # its precisions, best quality first. `workflow` names the template per capability;
 # `loaders` fills the %UNET%, %CLIP% and %VAE% markers of those templates (the older
@@ -1050,3 +1512,150 @@ offload_mib.edit = { 8 = 0, 16 = 0, 24 = 0 }
 [recommended.edit]
 8 = "klein-4b:bf16"
 24 = "qwen-image-edit:fp8"
+
+# ---- Phase 17: 3D generation catalog.
+
+[catalog.triposr]
+title = "TripoSR"
+license = "mit"
+capabilities = ["3d"]
+requires_cuda = false
+output_type = "basic_texture"
+max_references = 1
+formats = ["glb", "obj", "fbx"]
+
+[[catalog.triposr.options]]
+precision = "fp32"
+min_vram_mib = 6000
+workflow = { 3d = "triposr" }
+models = ["triposr"]
+nodes = ["comfyui-3d-rocm"]
+loaders = { birefnet = "birefnet" }
+seconds.3d = { 8 = 2.0, 16 = 2.0, 24 = 2.4, 32 = 2.4 }
+vram_mib.3d = { 8 = 2825, 16 = 2858, 24 = 3276, 32 = 3276 }
+offload_mib.3d = { 8 = 0, 16 = 0, 24 = 0, 32 = 0 }
+
+[catalog.sf3d]
+title = "Stable Fast 3D"
+license = "sai-community"
+capabilities = ["3d"]
+requires_cuda = false
+output_type = "pbr"
+max_references = 1
+formats = ["glb", "obj", "fbx"]
+license_notice = "Stability AI Community License: free for research, non-commercial, and commercial use below USD 1M annual revenue (register with Stability AI; enterprise license required above USD 1M)."
+
+[[catalog.sf3d.options]]
+precision = "fp16"
+min_vram_mib = 8000
+workflow = { 3d = "sf3d" }
+models = ["sf3d"]
+nodes = ["comfyui-sf3d"]
+loaders = { unet = "sf3d", birefnet = "birefnet" }
+seconds.3d = { 8 = 1.6, 16 = 2.1, 24 = 2.1, 32 = 2.1 }
+vram_mib.3d = { 8 = 6496, 16 = 8350, 24 = 8387, 32 = 8387 }
+offload_mib.3d = { 8 = 0, 16 = 0, 24 = 0, 32 = 0 }
+
+[catalog.triposg]
+title = "TripoSG"
+license = "mit"
+capabilities = ["3d"]
+requires_cuda = false
+output_type = "geometry_only"
+max_references = 1
+formats = ["glb", "obj", "fbx"]
+
+[[catalog.triposg.options]]
+precision = "fp16"
+min_vram_mib = 8000
+workflow = { 3d = "triposg" }
+models = ["triposg"]
+nodes = ["comfyui-3d-rocm"]
+loaders = { birefnet = "birefnet" }
+seconds.3d = { 8 = 8.3, 16 = 8.4, 24 = 8.9, 32 = 8.9 }
+vram_mib.3d = { 8 = 5828, 16 = 5906, 24 = 5877, 32 = 5877 }
+offload_mib.3d = { 8 = 0, 16 = 0, 24 = 0, 32 = 0 }
+
+[catalog.hi3dgen]
+title = "Hi3DGen"
+license = "mit"
+capabilities = ["3d"]
+requires_cuda = true
+output_type = "geometry_only"
+max_references = 1
+formats = ["glb", "obj", "fbx"]
+
+[[catalog.hi3dgen.options]]
+precision = "fp16"
+min_vram_mib = 12000
+workflow = { 3d = "hi3dgen" }
+models = ["hi3dgen"]
+nodes = ["comfyui-hi3dgen"]
+loaders = { birefnet = "birefnet" }
+seconds.3d = { 8 = 10.1, 16 = 10.3, 24 = 12.3, 32 = 12.3 }
+vram_mib.3d = { 8 = 10686, 16 = 11403, 24 = 17858, 32 = 17858 }
+offload_mib.3d = { 8 = 2500, 16 = 0, 24 = 0, 32 = 0 }
+
+[catalog.trellis-2]
+title = "TRELLIS.2"
+license = "mit"
+capabilities = ["3d"]
+requires_cuda = true
+output_type = "pbr"
+max_references = 4
+formats = ["glb", "obj", "fbx"]
+
+[[catalog.trellis-2.options]]
+precision = "bf16"
+min_vram_mib = 20000
+workflow = { 3d = "trellis_2" }
+models = ["trellis_2_bf16"]
+loaders = { unet = "trellis_2_bf16", clipvision = "dino_v3_L_naf", shapevae = "trellis_2_shape_vae", texvae = "trellis_2_texture_vae", birefnet = "birefnet" }
+seconds.3d = { 8 = 131.7, 16 = 69.0, 24 = 62.1, 32 = 62.1 }
+vram_mib.3d = { 8 = 10319, 16 = 18863, 24 = 18880, 32 = 18880 }
+offload_mib.3d = { 8 = 8561, 16 = 2500, 24 = 0, 32 = 0 }
+
+[[catalog.trellis-2.options]]
+precision = "int8"
+min_vram_mib = 12000
+workflow = { 3d = "trellis_2" }
+models = ["trellis_2_int8"]
+loaders = { unet = "trellis_2_int8", clipvision = "dino_v3_L_naf", shapevae = "trellis_2_shape_vae", texvae = "trellis_2_texture_vae", birefnet = "birefnet" }
+seconds.3d = { 8 = 49.5, 16 = 51.2, 24 = 51.3, 32 = 51.3 }
+vram_mib.3d = { 8 = 8782, 16 = 12674, 24 = 12402, 32 = 12402 }
+offload_mib.3d = { 8 = 3892, 16 = 0, 24 = 0, 32 = 0 }
+
+[catalog.pixal3d]
+title = "Pixal3D"
+license = "pixal3d-non-commercial"
+capabilities = ["3d"]
+requires_cuda = true
+output_type = "pbr"
+max_references = 1
+formats = ["glb", "obj", "fbx"]
+license_notice = "NON-COMMERCIAL / RESEARCH ONLY: Pixal3D and its 3D outputs are restricted to non-commercial and academic/research use (includes Meta DINOv3 components)."
+
+[[catalog.pixal3d.options]]
+precision = "bf16"
+min_vram_mib = 20000
+workflow = { 3d = "pixal3d" }
+models = ["pixal3d_bf16"]
+loaders = { unet = "pixal3d_bf16", clipvision = "dino_v3_L_naf", shapevae = "trellis_2_shape_vae", texvae = "trellis_2_texture_vae", moge = "moge_2_vitl_normal", birefnet = "birefnet" }
+seconds.3d = { 8 = 70.0, 16 = 53.8, 24 = 54.1, 32 = 54.1 }
+vram_mib.3d = { 8 = 9348, 16 = 16847, 24 = 19552, 32 = 19552 }
+offload_mib.3d = { 8 = 10204, 16 = 2705, 24 = 0, 32 = 0 }
+
+[[catalog.pixal3d.options]]
+precision = "int8"
+min_vram_mib = 12000
+workflow = { 3d = "pixal3d" }
+models = ["pixal3d_int8"]
+loaders = { unet = "pixal3d_int8", clipvision = "dino_v3_L_naf", shapevae = "trellis_2_shape_vae", texvae = "trellis_2_texture_vae", moge = "moge_2_vitl_normal", birefnet = "birefnet" }
+seconds.3d = { 8 = 52.0, 16 = 45.1, 24 = 44.2, 32 = 44.2 }
+vram_mib.3d = { 8 = 9003, 16 = 13330, 24 = 14418, 32 = 14418 }
+offload_mib.3d = { 8 = 4327, 16 = 0, 24 = 0, 32 = 0 }
+
+[recommended.3d]
+8 = "sf3d:fp16"
+16 = "trellis-2:int8"
+24 = "trellis-2:bf16"

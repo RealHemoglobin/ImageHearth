@@ -29,7 +29,13 @@ def roomy(monkeypatch):
 
 def interactive(**kwargs):
     return setup_args(
-        **{"accept_licenses": False, "non_interactive": False, "fast_models": "sdxl-turbo", **kwargs}
+        **{
+            "accept_licenses": False,
+            "non_interactive": False,
+            "fast_models": "sdxl-turbo",
+            "models_3d": "none",
+            **kwargs,
+        }
     )
 
 

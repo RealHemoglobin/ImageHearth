@@ -18,6 +18,7 @@ LEGACY_VARIANTS = {
     # sdxl_quality (RealVisXL) is only for installations that predate SDXL 1.0.
     "high": ("flux_dev", "flux_dev_gguf", "flux_schnell", "sdxl_base", "sdxl_quality"),
     "edit": ("flux_kontext_dev_basic", "flux_kontext_dev_gguf"),
+    "3d": (),
 }
 
 
@@ -55,12 +56,13 @@ def __getattr__(name):
 
 
 # The base profile each capability first appears in: what the setup command to install it names.
-CAPABILITY_PROFILE = {"fast": "fast", "high": "quality", "edit": "full"}
+CAPABILITY_PROFILE = {"fast": "fast", "high": "quality", "edit": "full", "3d": "3d"}
 # The order models were the default in before phase 15, for installations that don't record one.
 LEGACY_DEFAULTS = {
     "fast": ("sdxl-turbo",),
     "high": ("flux-dev", "flux-schnell", "sdxl"),
     "edit": ("kontext",),
+    "3d": (),
 }
 
 
@@ -285,10 +287,20 @@ def missing_installation():
     return None
 
 
-# ---- Models by capability (phase 15) ----------------------------------------------------
+# ---- Models by capability (phase 15 & phase 17) -----------------------------------------
 
-SETUP_FLAGS = {"fast": "--fast-models", "high": "--quality-models", "edit": "--edit-models"}
-CAPABILITY_NAMES = {"fast": "fast", "high": "high-quality", "edit": "editing"}
+SETUP_FLAGS = {
+    "fast": "--fast-models",
+    "high": "--quality-models",
+    "edit": "--edit-models",
+    "3d": "--3d-models",
+}
+CAPABILITY_NAMES = {
+    "fast": "fast",
+    "high": "high-quality",
+    "edit": "editing",
+    "3d": "3D",
+}
 
 
 @dataclass(frozen=True)
@@ -303,23 +315,35 @@ class InstalledModel:
     default: bool
     license: str
     commercial_use: bool
-    # Seconds per image measured for this GPU's level, or None if it wasn't measured.
+    # Seconds per image/model measured for this GPU's level, or None if it wasn't measured.
     seconds: float | None = None
     # Role (unet, clip, vae...) -> file name, for the workflows with markers.
     loaders: dict = field(default_factory=dict)
     max_references: int | None = None
     # RealVisXL, kept for installations from before SDXL 1.0.
     legacy: bool = False
+    requires_cuda: bool = False
+    output_type: str | None = None
+    formats: tuple[str, ...] = ()
+    license_notice: str | None = None
 
     @property
     def label(self):
         return f"{self.name}:{self.precision}"
 
+    @property
+    def multiview(self):
+        return bool(self.max_references and self.max_references > 1)
+
 
 def setup_command(capability, model=None):
     """The command that installs a model of a capability (or the capability in general)."""
-    profile = CAPABILITY_PROFILE[capability]
     option = f" {SETUP_FLAGS[capability]} {model}" if model else ""
+
+    if capability == "3d":
+        return f"`imagehearth-mcp setup --only-3d{option}`"
+
+    profile = CAPABILITY_PROFILE[capability]
     return f"`imagehearth-mcp setup --profile {profile}{option}`"
 
 
@@ -394,6 +418,10 @@ def installed_models(capability=None, total_vram_mib=None):
                         for role, weight in chosen.loaders.items()
                     },
                     model.max_references,
+                    requires_cuda=model.requires_cuda,
+                    output_type=model.output_type,
+                    formats=model.formats,
+                    license_notice=model.license_notice,
                 )
             )
 
@@ -505,3 +533,14 @@ def installed_for_workflow(workflow):
             return item
 
     return None
+
+
+def multiview_3d_models():
+    """Catalog 3D models that support more than one reference view: [(name, max_references)]."""
+    from imagehearth_mcp.provisioner import manifest
+
+    return [
+        (model.name, model.max_references)
+        for model in manifest.load().catalog.values()
+        if "3d" in model.capabilities and model.multiview
+    ]

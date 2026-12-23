@@ -136,6 +136,13 @@ def test_minimum_profile_of_each_workflow(tiny):
         "hidream_full_gguf": "quality",
         "qwen_edit_2511": "full",
         "qwen_edit_2511_gguf": "full",
+        # Phase 17: 3D generation workflows.
+        "triposr": "3d",
+        "sf3d": "3d",
+        "triposg": "3d",
+        "hi3dgen": "3d",
+        "trellis_2": "3d",
+        "pixal3d": "3d",
     }
 
 
