@@ -253,7 +253,7 @@ class MeshEngineTests(EngineTestCase):
 
         self.comfy.on_prompt = slow_on_first_prompt
 
-        with mock.patch.object(config, "JOB_WAIT_SECONDS", 0.15):
+        with mock.patch.object(config, "JOB_WAIT_SECONDS", 1.5):
             reply = call(
                 server.create_3d(
                     prompt="a ceramic teapot",

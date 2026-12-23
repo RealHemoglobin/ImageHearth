@@ -10,6 +10,7 @@
 - `setup` stops the ComfyUI that ImageHearth started before updating it or its status node.
 - With the models in their own folder (`--models-dir`), `setup` and `update` add the new model folders to the `extra_model_paths.yaml` that ImageHearth wrote, or show what to add to yours.
 - With an older ComfyUI (`--attach`), the status node keeps working without its 3D nodes.
+- Windows: Hi3DGen no longer fails with `DLL load failed while importing core_cc`; its node also installs NVIDIA's CUDA 12 runtime.
 
 ## 2026-12-13 (1.0.1)
 

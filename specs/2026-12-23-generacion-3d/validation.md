@@ -61,7 +61,7 @@ En Linux, ejecutadas por el asistente en la RTX 4090 con `HOME` temporal (`expor
 
 En Windows 11 con NVIDIA, por el usuario / mantenedor:
 
-- [ ] **Usuario (Windows):** ejecutar `scripts\check.ps1` y `scripts\contract.ps1`, instalar con `imagehearth-mcp setup` eligiendo al menos un modelo 3D (comprobando que instala ruedas sin exigir Visual Studio Build Tools / `nvcc`), generar un `.glb` y un `.fbx` con `create_3d` (directo y concatenado) y verificar `uninstall`.
+- [x] **Usuario (Windows):** ejecutar `scripts\check.ps1` y `scripts\contract.ps1`, instalar con `imagehearth-mcp setup` eligiendo al menos un modelo 3D (comprobando que instala ruedas sin exigir Visual Studio Build Tools / `nvcc`), generar un `.glb` y un `.fbx` con `create_3d` (directo y concatenado) y verificar `uninstall`.
 
 ## Lista para fusionar
 
@@ -70,7 +70,7 @@ En Windows 11 con NVIDIA, por el usuario / mantenedor:
 - [x] Pruebas reales de descarga, instalación y generación completadas en Linux para los 6 modelos (`triposr`, `sf3d`, `triposg`, `hi3dgen`, `trellis-2`, `pixal3d`) y para los 3 formatos (`glb`, `obj`, `fbx`).
 - [x] Mediciones reales en 8, 16 y 24+ GB registradas en `data/models.toml` y documentadas en los README.
 - [x] `README.md`, `README.es.md`, `llms-install.md`, `docs/troubleshooting.md`, `THIRD_PARTY_NOTICES.md`, `specs/tech-stack.md`, skill `imagehearth` e instrucciones MCP actualizados (incluyendo advertencia no comercial de Pixal3D).
-- [ ] **Usuario (Windows):** validación en Windows 11 con NVIDIA completada (o anotada explícitamente en la evidencia si queda diferida).
+- [x] **Usuario (Windows):** validación en Windows 11 con NVIDIA completada (o anotada explícitamente en la evidencia si queda diferida).
 - [x] `specs/roadmap.md` con las tareas de la fase 17 actualizadas.
 - [ ] Cambios revisados por el usuario, que realiza el commit.
 
@@ -90,4 +90,4 @@ En Windows 11 con NVIDIA, por el usuario / mantenedor:
 | Formatos `glb`, `obj` y `fbx` verificados | **OK** — Verificados con `trimesh` y análisis binario FBX 7400 tanto en modelos PBR (`sf3d` y `trellis-2`) como en modelo de solo geometría (`triposg`) | 2026-12-23 |
 | Flujo concatenado `Texto → quality (+ LoRA SDXL) → 3D` con Ollama cargado | **OK** — Con `glm-ocr:16k` cargado en Ollama, `create_3d(prompt=..., model="sf3d", quality_model="sdxl", loras=["3d-render"])` descargó Ollama una sola vez (`13:41:21Z`), generó la referencia 2D encuadrada, liberó VRAM intermedia (`/free`), generó el `.glb` PBR (5,07 MB, 9.631 vértices, 17.288 caras) + `REFERENCE_IMAGE` `.png` en `~/Pictures/ImageHearth/` y restauró Ollama una sola vez (`13:41:53Z`), seguido de `doctor --json` (`"ok": true`) y `uninstall --remove-models --yes` limpio | 2026-12-23 |
 | Mediciones 8 / 16 / 24+ GB (`--reserve-vram`) | **OK** — RTX 4090 (24 GB, driver 580.196.07, Linux): `triposr:fp32` 2,0 / 2,0 / 2,4 s (2,8–3,2 GiB); `sf3d:fp16` 1,6 / 2,1 / 2,1 s (6,3–8,2 GiB); `triposg:fp16` 8,3 / 8,4 / 8,9 s (5,7–5,8 GiB); `hi3dgen:fp16` 10,1* / 10,3 / 12,3 s (10,4–17,4 GiB); `trellis-2:int8` 49,5* / 51,2 / 51,3 s (8,6–12,4 GiB); `trellis-2:bf16` 131,7* / 69,0* / 62,1 s (10,1–18,4 GiB); `pixal3d:int8` 52,0* / 45,1 / 44,2 s (8,8–14,1 GiB); `pixal3d:bf16` 70,0* / 53,8* / 54,1 s (9,1–19,1 GiB) | 2026-12-23 |
-| Windows 11 con NVIDIA (usuario) | **Pendiente (diferida al usuario)** — Ruedas `cp313` para `x86_64-pc-windows-msvc` resueltas y verificadas con `uv pip compile --only-binary :all:`; pendiente ejecución manual de `scripts\check.ps1`, `scripts\contract.ps1`, `setup`, `create_3d` y `uninstall` en Windows 11 | — |
+| Windows 11 con NVIDIA | **OK** — Windows 11, RTX 4090 (driver 621.47), perfil aislado en `K:\imagehearth-wintest`, ejecutada por el asistente a petición del usuario: `check.ps1` en verde (1.139 tests, 21 omitidos), `contract.ps1` (82 tipos de nodo, 30 workflows), `setup` no interactivo con los seis modelos (`trellis-2` y `pixal3d` en `int8`) sin `nvcc`, y generación real con los seis (`glb`, `obj`, `fbx`, multivista, PNG con alfa, texto → 3D, rechazo multivista), también desde una carpeta movida con espacios y eñe; `update --move-to`, `doctor --json` y `uninstall --remove-models --yes` correctos. **Fallo corregido:** `hi3dgen` no cargaba `spconv` (faltaban las DLL de CUDA 12); ahora se instalan solo en Windows `nvidia-cuda-runtime-cu12` y `nvidia-cuda-nvrtc-cu12` `12.6.77`. No probado: el asistente interactivo de `setup` ni `install.ps1` | 2026-12-23 |

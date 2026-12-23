@@ -111,7 +111,9 @@ url = "https://github.com/Stable-X/ComfyUI-Hi3DGen/archive/99621aa48dd05203bee91
 sha256 = "9266f9a727b03a140bf844c8b69060f2d3a72ff2517251e2d8696970ff72f919"
 license = "mit"
 use_torch_index = true
-packages = ["diffusers==0.35.2", "accelerate==1.15.0", "easydict==1.15", "opencv-python-headless==5.1.0.95", "plyfile==1.1.5", "trimesh==5.2.6", "imageio==2.38.0", "rembg==2.0.70", "onnxruntime==1.32.0", "spconv-cu126==2.3.8", "xformers==0.0.36", "mslk>=1.1.1,<=1.4.0"]
+packages = ["diffusers==0.35.2", "accelerate==1.15.0", "easydict==1.15", "opencv-python-headless==5.1.0.95", "plyfile==1.1.5", "trimesh==5.2.6", "imageio==2.38.0", "rembg==2.0.70", "onnxruntime==1.32.0", "spconv-cu126==2.3.8", "xformers==0.0.36", "mslk>=1.1.1,<=1.4.0",
+  # En Windows, spconv-cu126 enlaza las DLL de CUDA 12 y PyTorch cu130 solo trae las de CUDA 13.
+  "nvidia-cuda-runtime-cu12==12.6.77; sys_platform == 'win32'", "nvidia-cuda-nvrtc-cu12==12.6.77; sys_platform == 'win32'"]
 
 [licenses.comfyui]
 name = "GPL-3.0"

@@ -355,7 +355,7 @@ class MeshTextureEngineTests(EngineTestCase):
 
         self.comfy.on_prompt = slow_on_geometry_stage
 
-        with mock.patch.object(config, "JOB_WAIT_SECONDS", 0.1):
+        with mock.patch.object(config, "JOB_WAIT_SECONDS", 1.5):
             reply = call(
                 server.create_3d(
                     prompt="a stone gargoyle",

@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import struct
+import sysconfig
 import zlib
 
 from aiohttp import web
@@ -1965,6 +1966,21 @@ class ImageHearthAnyType(str):
 ANY_TYPE = ImageHearthAnyType("*")
 
 
+def _add_cuda12_dll_directories():
+    """En Windows, Python no busca las DLL de una extensión en el PATH: registra las de CUDA 12
+    que spconv-cu126 necesita (paquetes nvidia-cuda-*-cu12)."""
+    if os.name != "nt":
+        return
+
+    site_packages = sysconfig.get_paths()["purelib"]
+
+    for package in ("cuda_runtime", "cuda_nvrtc"):
+        folder = os.path.join(site_packages, "nvidia", package, "bin")
+
+        if os.path.isdir(folder):
+            os.add_dll_directory(folder)
+
+
 class ImageHearthLoadHi3DGen:
     """Offline loader for Hi3DGen (YOSO normal bridge + TRELLIS-normal) across extra_model_paths."""
 
@@ -1984,6 +2000,8 @@ class ImageHearthLoadHi3DGen:
         }
 
     def load(self, yoso_model, trellis_model, dinov2_model):
+        _add_cuda12_dll_directories()
+
         import safetensors.torch
         from accelerate import init_empty_weights
         from accelerate.utils import set_module_tensor_to_device

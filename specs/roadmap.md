@@ -653,7 +653,7 @@ Especificación: [specs/2026-11-17-v1](2026-11-17-v1/requirements.md).
 
 Especificación: [specs/2026-12-23-generacion-3d](2026-12-23-generacion-3d/requirements.md).
 
-**Estado:** completada por decisión del usuario el 2026-12-23. `scripts/check.sh` y `scripts/contract.sh` en verde, y pruebas reales y mediciones en 8, 16 y 24+ GB completadas en Linux (RTX 4090) para los seis modelos y los tres formatos. La validación en Windows queda recogida como pendiente en la [evidencia](2026-12-23-generacion-3d/validation.md#evidencia).
+**Estado:** completada por decisión del usuario el 2026-12-23. `scripts/check.sh` y `scripts/contract.sh` en verde, y pruebas reales y mediciones en 8, 16 y 24+ GB completadas en Linux (RTX 4090) para los seis modelos y los tres formatos. La validación en Windows 11 se completó el 2026-12-23 y está recogida en la [evidencia](2026-12-23-generacion-3d/validation.md#evidencia).
 
 ### Catálogo de modelos 3D
 
@@ -717,7 +717,7 @@ Especificación: [specs/2026-12-23-generacion-3d](2026-12-23-generacion-3d/requi
 - [x] Ampliar `scripts/contract.py` y `contract_latest.py` para verificar todos los nodos y entradas de los workflows de cada modelo 3D (`trellis-2`, `pixal3d`, `sf3d`, `triposg`, `triposr` y `hi3dgen`).
 - [x] **Pruebas sencillas por cada modelo (descarga, instalación y ejecución del flujo):** realizar para **cada uno de los seis modelos** (`TRELLIS.2`, `Pixal3D`, `SF3D`, `TripoSG`, `TripoSR` y `Hi3DGen`) una prueba sencilla de extremo a extremo que verifique su descarga y comprobación SHA-256, su instalación limpia en ComfyUI (incluidos sus nodos y dependencias) y la ejecución real de su flujo de generación produciendo un archivo 3D válido en disco.
 - [x] **Pruebas simuladas:** validación previa de rutas, array de imágenes (incluyendo rechazo en modelos de vista única), formatos y elección con `model`; avisos de licencia en `setup` y `setup_status` (en especial Pixal3D); rechazo sin GPU cuando falta capacidad `3d` o falta `quality` en el flujo concatenado; ejecución de las dos etapas dentro de una sola `generation_session` con liberación intermedia; selección automática según VRAM simulada; cancelación entre etapas conservando la limpieza de GPU; instalación de uno o varios modelos `3d` solos o combinados y conservación de pesos compartidos al cambiar el conjunto.
-- [x] **Pruebas reales etiquetadas:** además de la prueba sencilla de descarga, instalación y ejecución de cada modelo, probar el flujo concatenado texto → `quality` → 3D, imagen única → 3D y array multivista → 3D en Linux y Windows, comprobando que los `.glb`, `.obj` y `.fbx` generados tienen geometría (y texturas cuando corresponda) válidas y midiendo los niveles simulados de 8, 16 y 24+ GB. *(Linux RTX 4090 completado el 2026-12-23; validación manual en Windows pendiente por el usuario, ver `specs/2026-12-23-generacion-3d/validation.md`.)*
+- [x] **Pruebas reales etiquetadas:** además de la prueba sencilla de descarga, instalación y ejecución de cada modelo, probar el flujo concatenado texto → `quality` → 3D, imagen única → 3D y array multivista → 3D en Linux y Windows, comprobando que los `.glb`, `.obj` y `.fbx` generados tienen geometría (y texturas cuando corresponda) válidas y midiendo los niveles simulados de 8, 16 y 24+ GB. *(Linux RTX 4090 completado el 2026-12-23; Windows 11 completado el 2026-12-23, ver `specs/2026-12-23-generacion-3d/validation.md`.)*
 
 **Listo cuando:**
 
@@ -759,7 +759,7 @@ Especificación: [specs/2026-12-23-generacion-3d](2026-12-23-generacion-3d/requi
 - [x] Actualizar `README.md`, `README.es.md`, `llms-install.md`, `docs/troubleshooting.md` y `THIRD_PARTY_NOTICES.md` con ejemplos de mallas de **TripoSG** y **Hi3DGen** pintadas con SDXL y distintas LoRAs, tiempos y consumo de VRAM medidos en 8, 16 y 24+ GB.
 - [x] Ampliar `scripts/contract.py` y `contract_latest.py` para cubrir los nodos y entradas de los workflows de texturizado 3D.
 - [x] **Prueba sencilla de descarga, instalación y ejecución:** verificar de extremo a extremo la descarga (SHA-256), instalación limpia del nodo y adaptadores en ComfyUI y ejecución real del flujo pintando una malla sin textura hasta obtener un archivo 3D texturizado válido.
-- [x] **Pruebas simuladas y reales etiquetadas:** validación sin GPU cuando falta el módulo de texturizado o se piden LoRAs no instaladas; reutilización de SDXL compartido al instalar/desinstalar; liberación intermedia de VRAM entre geometría y pintura en una sola `generation_session`; y pruebas reales en Linux y Windows pintando mallas de TripoSG/Hi3DGen (desde prompt con LoRAs y desde `mesh_path` existente) y verificando las texturas UV exportadas. *(Linux RTX 4090 completado el 2026-12-23; validación manual en Windows 11 pendiente por el usuario, ver `specs/2026-12-23-texturizado-3d/validation.md`.)*
+- [x] **Pruebas simuladas y reales etiquetadas:** validación sin GPU cuando falta el módulo de texturizado o se piden LoRAs no instaladas; reutilización de SDXL compartido al instalar/desinstalar; liberación intermedia de VRAM entre geometría y pintura en una sola `generation_session`; y pruebas reales en Linux y Windows pintando mallas de TripoSG/Hi3DGen (desde prompt con LoRAs y desde `mesh_path` existente) y verificando las texturas UV exportadas. *(Linux RTX 4090 completado el 2026-12-23; Windows 11 completado el 2026-12-23, ver `specs/2026-12-23-texturizado-3d/validation.md`.)*
 
 **Listo cuando:**
 
@@ -808,4 +808,4 @@ Ninguna. Las de la fase 9 se cerraron el 2026-11-05 y constan en la [propia fase
 
 ## Siguiente paso
 
-La v1.0 está publicada y las fases [17: Generación 3D](#fase-17-generación-3d) y [18: Texturizado 3D con SDXL y MV-Adapter](#fase-18-texturizado-3d-con-sdxl-y-mv-adapter) están completadas en Linux (pendiente la validación manual en Windows 11 previa al lanzamiento de la v1.1.0). El resto sale de «Después de la v1», según la demanda y los informes de otro hardware. Para empezar una fase nueva, usa la skill `feature-spec`.
+La v1.0 está publicada y las fases [17: Generación 3D](#fase-17-generación-3d) y [18: Texturizado 3D con SDXL y MV-Adapter](#fase-18-texturizado-3d-con-sdxl-y-mv-adapter) están completadas y validadas en Linux y Windows 11. El resto sale de «Después de la v1», según la demanda y los informes de otro hardware. Para empezar una fase nueva, usa la skill `feature-spec`.

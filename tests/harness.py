@@ -411,7 +411,6 @@ class EngineTestCase(unittest.TestCase):
         self.comfy = FakeComfy(self.comfy_dir)
         self.ollama = FakeOllama()
         self.addCleanup(self.comfy.stop)
-        self.addCleanup(self._finish_jobs)
         self.addCleanup(self.ollama.stop)
 
         patches = {
@@ -460,6 +459,9 @@ class EngineTestCase(unittest.TestCase):
         )
         self.models_present = present.start()
         self.addCleanup(present.stop)
+        # El último en registrarse es el primero en ejecutarse: los trabajos acaban
+        # antes de que config vuelva a apuntar a las carpetas reales del usuario.
+        self.addCleanup(self._finish_jobs)
 
     def outputs(self):
         return list(config.OUTPUT_DIR.glob("*")) if config.OUTPUT_DIR.exists() else []
