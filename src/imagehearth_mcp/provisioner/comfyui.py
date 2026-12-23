@@ -4,6 +4,7 @@ import filecmp
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import tarfile
@@ -13,7 +14,7 @@ import requests
 
 from imagehearth_mcp.engine import config
 from imagehearth_mcp.platform import paths
-from imagehearth_mcp.provisioner import ProvisionError
+from imagehearth_mcp.provisioner import ProvisionError, models
 
 NODE_FILES = ("__init__.py", "LICENSE")
 NODE_PIN_FILE = ".imagehearth-pin"
@@ -364,6 +365,11 @@ def extra_paths_block(models_dir):
     )
 
 
+def _only_our_section(text):
+    header = "imagehearth:\n"
+    return text.startswith(header) and not re.search(r"^\S", text[len(header) :], re.MULTILINE)
+
+
 def write_extra_model_paths(comfy_dir, models_dir, records):
     """Comparte `models_dir` con ComfyUI. Un archivo ajeno nunca se modifica.
 
@@ -373,7 +379,18 @@ def write_extra_model_paths(comfy_dir, models_dir, records):
     block = extra_paths_block(models_dir)
 
     if path.exists():
-        if json.dumps(str(models_dir)) in path.read_text(encoding="utf-8"):
+        text = path.read_text(encoding="utf-8")
+
+        # Ours, written by an earlier version: rewrite it with today's folders.
+        if records.is_owned(path) and _only_our_section(text):
+            if text != block:
+                path.write_text(block, encoding="utf-8")
+
+            return None
+
+        shared = models.extra_search_paths(comfy_dir)
+
+        if all(Path(models_dir) / name in shared.get(name, ()) for name in MODEL_FOLDERS):
             return None
 
         return block
@@ -381,3 +398,14 @@ def write_extra_model_paths(comfy_dir, models_dir, records):
     records.claim("config", path)
     path.write_text(block, encoding="utf-8")
     return None
+
+
+def share_models_dir(comfy_dir, models_dir, records):
+    """`write_extra_model_paths`, telling the user what to add to a file of theirs."""
+    block = write_extra_model_paths(comfy_dir, models_dir, records)
+
+    if block:
+        print(
+            f"WARNING: add this to {Path(comfy_dir) / EXTRA_PATHS_FILE} "
+            f"so ComfyUI finds the models:\n{block}"
+        )

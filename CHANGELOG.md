@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-23 (1.1.0)
+
+- ImageHearth 1.1.0. A minor release: 3D models. The pinned ComfyUI goes from 0.43.0 to 0.49.0; the install record format doesn't change. Stop your agent's generation and run `imagehearth-mcp update`.
+- New `create_3d` tool: a `.glb`, `.obj` or `.fbx` from one image, from several views (TRELLIS.2) or from a prompt, which first renders a reference image with a quality model in the same GPU session.
+- Six 3D models: TripoSR, Stable Fast 3D, TripoSG, Hi3DGen, TRELLIS.2 and Pixal3D. Pixal3D is for non-commercial and research use only. Hi3DGen, TRELLIS.2 and Pixal3D need an NVIDIA GPU. 3D isn't offered on macOS.
+- Optional 3D texturing with SDXL 1.0 + MV-Adapter and SDXL style LoRAs (`--3d-texture`): paint a new mesh (`texture=True`) or an existing file (`mesh_path`), which is never modified.
+- `setup` has `--3d-models`, `--only-3d`, `--3d-texture` and `--no-3d-texture`; `setup_status`, `setup_start`, `list_workflows`, `doctor`, `update` and `uninstall` cover them.
+- `setup` stops the ComfyUI that ImageHearth started before updating it or its status node.
+- With the models in their own folder (`--models-dir`), `setup` and `update` add the new model folders to the `extra_model_paths.yaml` that ImageHearth wrote, or show what to add to yours.
+- With an older ComfyUI (`--attach`), the status node keeps working without its 3D nodes.
+
 ## 2026-12-13 (1.0.1)
 
 - ImageHearth 1.0.1. A patch release: the pinned ComfyUI, the models and the install record format don't change.

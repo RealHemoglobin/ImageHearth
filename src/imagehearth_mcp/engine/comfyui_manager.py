@@ -170,6 +170,14 @@ def _stop(pid):
         time.sleep(1)
 
 
+def stop():
+    """Para la instancia gestionada, si está en marcha. Nunca toca una ajena."""
+    pid = managed_pid()
+
+    if pid is not None:
+        _stop(pid)
+
+
 def restart():
     """Reinicia la instancia gestionada. Nunca toca una ajena."""
     pid = managed_pid()

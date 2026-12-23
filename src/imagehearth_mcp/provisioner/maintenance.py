@@ -160,6 +160,10 @@ def _update(args):
             node, comfy_dir, records, allowed=records.mode != ATTACHED, **kwargs
         )
 
+    if models_dir != comfy_dir / "models":
+        # A newer version can need model folders the file doesn't list yet.
+        comfyui.share_models_dir(comfy_dir, models_dir, records)
+
     models.ensure_models(profile.models, models_dir, records)
     print(f"Up to date: ComfyUI {records.comfyui_version or 'attached'}, profile {profile.name}.")
     return 0

@@ -890,6 +890,24 @@ def test_extra_model_paths_never_overwrites(tmp_path, records):
     assert written.read_text(encoding="utf-8") == "mine: {}\n"
 
 
+def test_extra_model_paths_of_an_earlier_version_get_the_new_folders(tmp_path, records):
+    comfy = make_comfy(tmp_path / "comfy")
+    models_dir = tmp_path / "shared"
+    path = comfy / comfyui.EXTRA_PATHS_FILE
+    old = f"imagehearth:\n    base_path: {json.dumps(str(models_dir))}\n    vae: vae\n"
+    records.claim("config", path)
+    path.write_text(old, encoding="utf-8")
+
+    assert comfyui.write_extra_model_paths(comfy, models_dir, records) is None
+    assert path.read_text(encoding="utf-8") == comfyui.extra_paths_block(models_dir)
+
+    # A file that isn't ours is left alone, and the missing folders are reported.
+    records.forget(path)
+    path.write_text(old, encoding="utf-8")
+    assert "background_removal" in comfyui.write_extra_model_paths(comfy, models_dir, records)
+    assert path.read_text(encoding="utf-8") == old
+
+
 def test_engine_finds_dot_venv(tmp_path):
     python = paths.venv_python(tmp_path / ".venv")
     python.parent.mkdir(parents=True)
@@ -1778,6 +1796,23 @@ def test_uninstall_reports_locked_files_and_can_retry(machine, monkeypatch, caps
     monkeypatch.setattr(maintenance, "_remove_comfy_dir", real)
     assert maintenance.uninstall(uninstall_args()) == 0
     assert not (machine.data / "comfyui" / "main.py").exists()
+
+
+def test_setup_stops_its_comfy_only_to_update_it(machine, monkeypatch):
+    setup_command.run(setup_args())
+    stopped = []
+    monkeypatch.setattr(comfyui_manager, "managed_pid", lambda: 4321)
+    monkeypatch.setattr(comfyui_manager, "stop", lambda: stopped.append(True))
+    monkeypatch.setattr(comfyui_manager, "restart", lambda: None)
+
+    setup_command.run(setup_args())
+    assert stopped == []
+
+    records = InstallManifest.load(config.INSTALL_MANIFEST)
+    records.comfyui_version = "0.43.0"
+    records.save()
+    setup_command.run(setup_args())
+    assert stopped == [True]
 
 
 def test_uninstall_stops_only_its_own_comfy(machine, monkeypatch):

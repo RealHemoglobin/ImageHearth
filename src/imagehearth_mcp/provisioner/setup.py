@@ -725,6 +725,30 @@ def run_preflight(detection, profile, torch, mode, comfy_dir, models_dir, port, 
         raise ProvisionError("\n".join(errors))
 
 
+def stop_outdated_comfyui(catalog, records, comfy_dir):
+    """A running ComfyUI keeps the old code and nodes: stop it before replacing them.
+
+    The next generation (or the test image) starts it again.
+    """
+    from imagehearth_mcp.engine import orchestrator
+
+    current = records.comfyui_version == catalog.comfyui.version and comfyui.node_is_current(
+        comfy_dir
+    )
+
+    if current or comfyui_manager.managed_pid() is None:
+        return
+
+    if orchestrator.is_busy():
+        raise ProvisionError(
+            "A generation is running and ComfyUI has to be updated. Wait for it to "
+            "finish and run setup again. Nothing was changed."
+        )
+
+    print("Stopping ComfyUI to update it...")
+    comfyui_manager.stop()
+
+
 def require_experimental(args, detection):
     """macOS solo entra con permiso explícito, antes de preguntar o descargar nada."""
     if detection.system == "darwin" and not args.experimental:
@@ -1880,6 +1904,9 @@ def _setup(args):
 
     run_preflight(detection, profile, torch, mode, comfy_dir, models_dir, port, pending, catalog)
 
+    if mode == MANAGED:
+        stop_outdated_comfyui(catalog, records, comfy_dir)
+
     if plan.folder is not None:
         _claim_folder(records, plan.folder)
 
@@ -1895,14 +1922,8 @@ def _setup(args):
 
     nodes_added = install_nodes(args, profile, comfy_dir, records, mode, interactive, torch=torch)
 
-    if args.models_dir:
-        block = comfyui.write_extra_model_paths(comfy_dir, models_dir, records)
-
-        if block:
-            print(
-                f"WARNING: add this to {Path(comfy_dir) / comfyui.EXTRA_PATHS_FILE} "
-                f"so ComfyUI finds the models:\n{block}"
-            )
+    if args.models_dir or Path(models_dir) != Path(comfy_dir) / "models":
+        comfyui.share_models_dir(comfy_dir, models_dir, records)
 
     apply_config(args, mode, comfy_dir, port, records, models_dir)
 

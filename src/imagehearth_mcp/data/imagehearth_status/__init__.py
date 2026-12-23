@@ -22,21 +22,28 @@ import torch.nn.functional as F
 import comfy.model_management
 import comfy.utils
 import folder_paths
-from comfy_api.latest import Types
-from comfy_extras.nodes_mesh_io import Get3DComponents
-from comfy_extras.nodes_mesh_postprocess import (
-    ApplyTextureToMesh,
-    MeshSmoothNormals,
-    _compute_vertex_normals,
-    _interp_vertex_attr,
-    _jfa_fill_gpu,
-    _normalize_uvs_to_unit,
-    _pack_uv_meshes,
-    _rasterize_uv_barycentric,
-    _uv_unwrap,
-)
-from comfy_extras.nodes_save_3d import get_mesh_batch_item, mesh_item_to_glb_bytes
 from server import PromptServer
+
+# An older ComfyUI (--attach) lacks these: keep the status route, skip the 3D nodes.
+try:
+    from comfy_api.latest import Types
+    from comfy_extras.nodes_mesh_io import Get3DComponents
+    from comfy_extras.nodes_mesh_postprocess import (
+        ApplyTextureToMesh,
+        MeshSmoothNormals,
+        _compute_vertex_normals,
+        _interp_vertex_attr,
+        _jfa_fill_gpu,
+        _normalize_uvs_to_unit,
+        _pack_uv_meshes,
+        _rasterize_uv_barycentric,
+        _uv_unwrap,
+    )
+    from comfy_extras.nodes_save_3d import get_mesh_batch_item, mesh_item_to_glb_bytes
+
+    HAS_3D = True
+except ImportError:
+    HAS_3D = False
 
 # Debe coincidir con STATUS_NODE_VERSION de imagehearth_mcp.engine.config.
 VERSION = 2
@@ -2833,6 +2840,10 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "ImageHearthPrepareReference": "ImageHearth Prepare 3D Reference Image",
     "ImageHearthMVAdapterTexture": "ImageHearth MV-Adapter 3D Texture",
 }
+
+if not HAS_3D:
+    NODE_CLASS_MAPPINGS = {}
+    NODE_DISPLAY_NAME_MAPPINGS = {}
 
 if getattr(PromptServer, "instance", None) is not None:
     PromptServer.instance.routes.get("/imagehearth/status")(imagehearth_status)
