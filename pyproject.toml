@@ -1,6 +1,6 @@
 [project]
 name = "imagehearth-mcp"
-version = "1.1.0"
+version = "1.2.0"
 description = "MCP server that lets AI agents generate and edit images and 3D models locally through ComfyUI"
 readme = "README.md"
 license = "MIT AND GPL-3.0-only"

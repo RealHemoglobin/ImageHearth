@@ -1,6 +1,6 @@
 # Connecting agents and editors
 
-ImageHearth is a standard MCP server over stdio, so any client that supports MCP can use it. The [installer](../README.md#installation) offers to connect the clients it finds. To install by hand, run `uv tool install imagehearth-mcp==1.1.0`. After that, `connect` adds it for you:
+ImageHearth is a standard MCP server over stdio, so any client that supports MCP can use it. The [installer](../README.md#installation) offers to connect the clients it finds. To install by hand, run `uv tool install imagehearth-mcp==1.2.0`. After that, `connect` adds it for you:
 
 ```bash
 imagehearth-mcp connect --list          # known clients and their support level
@@ -105,9 +105,24 @@ tool_timeout_sec = 1800
 
 ### Gemini CLI (`gemini`)
 
-Support: **Untested**. Method: `gemini mcp add --scope user`, or `~/.gemini/settings.json`.
+Support: **Untested**. Method: `gemini mcp add --scope user`, or `~/.gemini/settings.json`. This is the older Gemini CLI; for Antigravity CLI, use `agy` below.
 
 <!-- snippet:gemini -->
+```json
+{
+  "mcpServers": {
+    "imagehearth": {
+      "command": "/absolute/path/to/imagehearth-mcp"
+    }
+  }
+}
+```
+
+### Antigravity CLI (`agy`)
+
+Support: **Tested**. Method: `agy mcp add`, or `~/.gemini/config/mcp_config.json`. Skills are installed in `~/.gemini/config/skills`. Tested on Linux with `agy -p`.
+
+<!-- snippet:agy -->
 ```json
 {
   "mcpServers": {

@@ -168,6 +168,19 @@ CLIENTS = {
             lambda exe, cmd: [exe, "mcp", "add", "--scope", "user", SERVER_NAME, cmd],
             lambda exe, name=SERVER_NAME, scope="user": [exe, "mcp", "remove", "--scope", "user", name],
         ),
+        Client(
+            "agy",
+            "Antigravity CLI",
+            TESTED,
+            "json",
+            "mcpServers",
+            "agy",
+            lambda: Path.home() / ".gemini" / "config" / "mcp_config.json",
+            _plain_entry,
+            lambda exe, cmd: [exe, "mcp", "add", SERVER_NAME, "--", cmd],
+            lambda exe, name=SERVER_NAME, scope="user": [exe, "mcp", "remove", name],
+            lambda: Path.home() / ".gemini" / "config" / "skills",
+        ),
         # `codex mcp add` no fija el plazo; `opencode mcp add` y `hermes mcp add`
         # preguntan: se edita el archivo.
         # `code --add-mcp` abre el editor: en VS Code también.

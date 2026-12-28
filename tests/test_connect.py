@@ -17,7 +17,7 @@ from imagehearth_mcp.provisioner import ProvisionError, connect, maintenance, me
 from imagehearth_mcp.provisioner.install_manifest import InstallManifest
 
 COMMAND = "/opt/bin/imagehearth-mcp"
-EDITED = ("claude-desktop", "codex", "gemini", "opencode", "hermes", "pi", "vscode", "cursor")
+EDITED = ("claude-desktop", "codex", "gemini", "agy", "opencode", "hermes", "pi", "vscode", "cursor")
 
 HERMES_CONFIG = """\
 # Mi configuración
@@ -620,7 +620,7 @@ def test_cli_that_fails_falls_back_to_the_file(home, monkeypatch):
     assert "mcpServers" not in read_json(client.path())
 
 
-@pytest.mark.parametrize("name", ["codex", "hermes", "opencode", "pi", "gemini"])
+@pytest.mark.parametrize("name", ["codex", "hermes", "opencode", "pi", "gemini", "agy"])
 def test_every_format_is_cleaned_without_a_record(home, name):
     client = connect.CLIENTS[name]
     connect_unregistered(client)
@@ -751,3 +751,119 @@ def test_connect_remove_clears_the_record(home):
     connect.connect(client, COMMAND, skill=False)
     connect.disconnect(client)
     assert InstallManifest.load(config.INSTALL_MANIFEST).connections == []
+
+
+def test_agy_official_cli_connect_skill_and_remove(home, monkeypatch):
+    client = connect.CLIENTS["agy"]
+    assert client.path() == home / ".gemini" / "config" / "mcp_config.json"
+    assert client.skills() == home / ".gemini" / "config" / "skills"
+    write_json(client.path(), {"mcpServers": {"other": {"command": "/bin/other"}}})
+    monkeypatch.setattr(connect.shutil, "which", lambda name: f"/bin/{name}" if name == "agy" else None)
+    calls = []
+
+    def fake_cli(argv, cwd=None):
+        calls.append(argv)
+        values = read_json(client.path())
+        if argv[2] == "add":
+            values.setdefault("mcpServers", {})[argv[3]] = {"command": argv[-1]}
+        elif argv[2] == "remove":
+            values.get("mcpServers", {}).pop(argv[3], None)
+        write_json(client.path(), values)
+
+    monkeypatch.setattr(connect, "_run_cli", fake_cli)
+
+    # --no-skill skips skill installation
+    connect.connect(client, COMMAND, skill=False)
+    assert calls == [["/bin/agy", "mcp", "add", "imagehearth", "--", COMMAND]]
+    assert read_json(client.path())["mcpServers"]["other"] == {"command": "/bin/other"}
+    assert len(backups(client)) >= 1
+    assert not (home / ".gemini" / "config" / "skills" / "imagehearth").exists()
+
+    # With skill enabled, installs SKILL.md
+    connect.connect(client, COMMAND, skill=True)
+    skill = home / ".gemini" / "config" / "skills" / "imagehearth" / "SKILL.md"
+    assert skill.is_file()
+
+    # Remove via official CLI also removes skill and keeps foreign server
+    calls.clear()
+    connect.disconnect(client)
+    assert calls == [["/bin/agy", "mcp", "remove", "imagehearth"]]
+    assert read_json(client.path()) == {"mcpServers": {"other": {"command": "/bin/other"}}}
+    assert not skill.exists()
+
+
+def test_agy_remove_falls_back_to_file_and_keeps_modified_skill(home, monkeypatch):
+    client = connect.CLIENTS["agy"]
+    write_json(
+        client.path(),
+        {
+            "mcpServers": {
+                "imageengine": {"command": "/old/imageengine-mcp"},
+                "other": {"command": "/bin/other"},
+            }
+        },
+    )
+    skill = client.skills() / "imagehearth" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("custom", encoding="utf-8")
+
+    monkeypatch.setattr(connect.shutil, "which", lambda name: "/bin/agy" if name == "agy" else None)
+
+    def broken(argv, cwd=None):
+        raise ProvisionError("agy failed")
+
+    monkeypatch.setattr(connect, "_run_cli", broken)
+    connect.disconnect(client, yes=True)
+    assert read_json(client.path()) == {"mcpServers": {"other": {"command": "/bin/other"}}}
+    assert skill.read_text(encoding="utf-8") == "custom"
+
+
+def test_agy_and_gemini_coexist_independently(home, monkeypatch):
+    agy = connect.CLIENTS["agy"]
+    gemini = connect.CLIENTS["gemini"]
+    monkeypatch.setattr(
+        connect.shutil,
+        "which",
+        lambda name: f"/bin/{name}" if name in ("agy", "gemini") else None,
+    )
+    detected = [c.name for c in connect.CLIENTS.values() if connect.is_detected(c)]
+    assert "agy" in detected
+    assert "gemini" in detected
+
+    calls = []
+
+    def fake_cli(argv, cwd=None):
+        calls.append(argv)
+        target = agy if argv[0].endswith("/agy") else gemini
+        values = read_json(target.path()) if target.path().exists() else {}
+        if argv[2] == "add":
+            values.setdefault("mcpServers", {})["imagehearth"] = {"command": argv[-1]}
+        elif argv[2] == "remove":
+            values.get("mcpServers", {}).pop(argv[-1], None)
+        write_json(target.path(), values)
+
+    monkeypatch.setattr(connect, "_run_cli", fake_cli)
+
+    connect.connect(agy, COMMAND, skill=True)
+    connect.connect(gemini, COMMAND, skill=True)
+
+    assert ["/bin/agy", "mcp", "add", "imagehearth", "--", COMMAND] in calls
+    assert ["/bin/gemini", "mcp", "add", "--scope", "user", "imagehearth", COMMAND] in calls
+    assert agy.path() == home / ".gemini" / "config" / "mcp_config.json"
+    assert gemini.path() == home / ".gemini" / "settings.json"
+    assert entry_of(agy) == {"command": COMMAND}
+    assert entry_of(gemini) == {"command": COMMAND}
+
+    # Removing agy does not affect gemini
+    calls.clear()
+    connect.disconnect(agy)
+    assert calls == [["/bin/agy", "mcp", "remove", "imagehearth"]]
+    assert "imagehearth" not in read_json(agy.path()).get("mcpServers", {})
+    assert not (home / ".gemini" / "config" / "skills" / "imagehearth").exists()
+    assert entry_of(gemini) == {"command": COMMAND}
+
+    # Removing gemini uses gemini's own CLI flags
+    calls.clear()
+    connect.disconnect(gemini)
+    assert calls == [["/bin/gemini", "mcp", "remove", "--scope", "user", "imagehearth"]]
+    assert "imagehearth" not in read_json(gemini.path()).get("mcpServers", {})

@@ -775,22 +775,24 @@ Especificación: [specs/2026-12-23-generacion-3d](2026-12-23-generacion-3d/requi
 
 **Contexto:** el cliente `gemini` actual apunta al antiguo Gemini CLI (binario `gemini` y archivo `~/.gemini/settings.json`). El nuevo **Antigravity CLI (`agy`)** usa el binario `agy`, guarda los servidores MCP globales en `~/.gemini/config/mcp_config.json` (JSON, clave `mcpServers`, transporte `stdio`) y descubre las skills globales en `~/.gemini/config/skills/`. Para no romper instalaciones existentes, `gemini` se conserva tal cual y `agy` se añade como cliente independiente. Según `docs/versioning.md`, incorporar un nuevo cliente corresponde a una subida de versión menor (`1.1.0` → `1.2.0`).
 
+**Estado:** completada el 2026-12-28. `scripts/check.sh` en verde (1169 tests en árbol fuente y contra el wheel `1.2.0`) y prueba real en local con `agy` (`connect agy`, generación de imagen de prueba, coexistencia con `gemini` en `doctor --json` y `connect --remove agy`) recogida en la [evidencia](2026-12-28-agente-agy-v120/validation.md#evidencia).
+
 ### Integración de `agy` en agentes y diagnóstico
 
-- [ ] Añadir el cliente `agy` (*Antigravity CLI*) a `CLIENTS` en `provisioner/connect.py`: binario `agy`, archivo de configuración `~/.gemini/config/mcp_config.json` (formato JSON, clave `mcpServers`, entrada `{"command": "<ruta-absoluta-imagehearth-mcp>"}`) y carpeta de skills `~/.gemini/config/skills` (respetando `--no-skill`).
-- [ ] Verificar si `agy` dispone de comandos CLI no interactivos para añadir y quitar servidores MCP; si no, editar `~/.gemini/config/mcp_config.json` directamente con copia de seguridad y permisos privados, conservando el resto de entradas.
-- [ ] Mantener `gemini` (*Gemini CLI*, binario `gemini` y `~/.gemini/settings.json`) sin cambios ni avisos destructivos para que quienes lo sigan usando puedan conectarlo, detectarlo y desconectarlo igual que ahora.
-- [ ] Cubrir `agy` en `connect --list`, `connect --detect`, `connect agy`, `connect --print agy`, `connect --remove agy`, `uninstall`, `agent_scan` (entradas `imagehearth`/`imageengine`, huérfanas y skills) y `doctor`.
+- [x] Añadir el cliente `agy` (*Antigravity CLI*) a `CLIENTS` en `provisioner/connect.py`: binario `agy`, archivo de configuración `~/.gemini/config/mcp_config.json` (formato JSON, clave `mcpServers`, entrada `{"command": "<ruta-absoluta-imagehearth-mcp>"}`) y carpeta de skills `~/.gemini/config/skills` (respetando `--no-skill`).
+- [x] Verificar si `agy` dispone de comandos CLI no interactivos para añadir y quitar servidores MCP; si no, editar `~/.gemini/config/mcp_config.json` directamente con copia de seguridad y permisos privados, conservando el resto de entradas.
+- [x] Mantener `gemini` (*Gemini CLI*, binario `gemini` y `~/.gemini/settings.json`) sin cambios ni avisos destructivos para que quienes lo sigan usando puedan conectarlo, detectarlo y desconectarlo igual que ahora.
+- [x] Cubrir `agy` en `connect --list`, `connect --detect`, `connect agy`, `connect --print agy`, `connect --remove agy`, `uninstall`, `agent_scan` (entradas `imagehearth`/`imageengine`, huérfanas y skills) y `doctor`.
 
 ### Subida de versión a 1.2.0 y documentación
 
-- [ ] Subir la versión de `1.1.0` a `1.2.0` en `pyproject.toml`, `server.json`, `install.sh`, `install.ps1`, `docs/agents.md`, `README.md`, `README.es.md`, `llms-install.md` y cualquier otra referencia a la versión fijada, y registrar los cambios en `CHANGELOG.md`.
-- [ ] Documentar `agy` (*Antigravity CLI*) en `docs/agents.md` (con su bloque `<!-- snippet:agy -->`, ruta de configuración y aclaración de que `gemini` corresponde al antiguo Gemini CLI), así como en `README.md`, `README.es.md` y `llms-install.md`.
+- [x] Subir la versión de `1.1.0` a `1.2.0` en `pyproject.toml`, `server.json`, `install.sh`, `install.ps1`, `docs/agents.md`, `README.md`, `README.es.md`, `llms-install.md` y cualquier otra referencia a la versión fijada, y registrar los cambios en `CHANGELOG.md`.
+- [x] Documentar `agy` (*Antigravity CLI*) en `docs/agents.md` (con su bloque `<!-- snippet:agy -->`, ruta de configuración y aclaración de que `gemini` corresponde al antiguo Gemini CLI), así como en `README.md`, `README.es.md` y `llms-install.md`.
 
 ### Pruebas
 
-- [ ] **Pruebas simuladas:** `connect agy`, `connect --detect` con `agy` y `gemini` presentes a la vez sin interferirse, `connect --print agy`, instalación y retirada de la skill en `~/.gemini/config/skills/imagehearth`, `connect --remove agy`, `uninstall`, detección en `agent_scan` y reporte en `doctor`; verificar además que `gemini` mantiene su comportamiento y que todas las referencias de versión coinciden con `1.2.0`.
-- [ ] **Prueba real con `agy` (Antigravity CLI):** conectar con `imagehearth-mcp connect agy`, comprobar que el servidor aparece en `/mcp` y generar una imagen de prueba para promover `agy` a `tested`; verificar también `connect --remove agy` y `uninstall`.
+- [x] **Pruebas simuladas:** `connect agy`, `connect --detect` con `agy` y `gemini` presentes a la vez sin interferirse, `connect --print agy`, instalación y retirada de la skill en `~/.gemini/config/skills/imagehearth`, `connect --remove agy`, `uninstall`, detección en `agent_scan` y reporte en `doctor`; verificar además que `gemini` mantiene su comportamiento y que todas las referencias de versión coinciden con `1.2.0`.
+- [x] **Prueba real con `agy` (Antigravity CLI):** conectar con `imagehearth-mcp connect agy`, comprobar que el servidor aparece en `/mcp` y generar una imagen de prueba para promover `agy` a `tested`; verificar también `connect --remove agy` y `uninstall`.
 
 **Listo cuando:**
 
@@ -838,4 +840,4 @@ Ninguna. Las de la fase 9 se cerraron el 2026-11-05 y constan en la [propia fase
 
 ## Siguiente paso
 
-La v1.0 está publicada y las fases [17: Generación 3D](#fase-17-generación-3d) y [18: Texturizado 3D con SDXL y MV-Adapter](#fase-18-texturizado-3d-con-sdxl-y-mv-adapter) están completadas y validadas en Linux y Windows 11. La siguiente fase planificada es la [19: Agente Antigravity CLI (`agy`) y v1.2.0](#fase-19-agente-antigravity-cli-agy-y-v120). El resto sale de «Después de la v1», según la demanda y los informes de otro hardware. Para empezar una fase nueva, usa la skill `feature-spec`.
+La v1.0 está publicada y las fases [17: Generación 3D](#fase-17-generación-3d), [18: Texturizado 3D con SDXL y MV-Adapter](#fase-18-texturizado-3d-con-sdxl-y-mv-adapter) y [19: Agente Antigravity CLI (`agy`) y v1.2.0](#fase-19-agente-antigravity-cli-agy-y-v120) están completadas y validadas. El resto sale de «Después de la v1», según la demanda y los informes de otro hardware. Para empezar una fase nueva, usa la skill `feature-spec`.

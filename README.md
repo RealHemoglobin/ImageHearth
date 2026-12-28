@@ -124,7 +124,7 @@ Without Git, download the ZIP from GitHub and run the same script inside the fol
 **Most advanced: by hand.** With [uv](https://docs.astral.sh/uv/getting-started/installation/) installed:
 
 ```bash
-uv tool install --python 3.13 imagehearth-mcp==1.1.0
+uv tool install --python 3.13 imagehearth-mcp==1.2.0
 imagehearth-mcp setup
 imagehearth-mcp connect --detect
 ```
@@ -367,7 +367,7 @@ The older `ollama_mode` still works as an alias for `auto` or `off`; `memory_mod
 
 The installer already ran `imagehearth-mcp connect --detect`, which finds the installed clients and offers to connect them. Run it again after installing a new one. You can also run `connect <client>`, or `connect --print <client>` to see the snippet without changing anything. It makes a backup, keeps your other entries and can be repeated.
 
-**Tested:** Claude Code, Codex, opencode, Hermes and pi. **Untested**, checked against their documentation only: Claude Desktop, Gemini CLI, Cursor, VS Code and JetBrains. Details and snippets are in [`docs/agents.md`](https://github.com/RealHemoglobin/ImageHearth/blob/main/docs/agents.md). You can also ask an agent to do the installation with [`llms-install.md`](https://github.com/RealHemoglobin/ImageHearth/blob/main/llms-install.md).
+**Tested:** Antigravity CLI (`agy`), Claude Code, Codex, opencode, Hermes and pi. **Untested**, checked against their documentation only: Claude Desktop, Gemini CLI, Cursor, VS Code and JetBrains. Details and snippets are in [`docs/agents.md`](https://github.com/RealHemoglobin/ImageHearth/blob/main/docs/agents.md). You can also ask an agent to do the installation with [`llms-install.md`](https://github.com/RealHemoglobin/ImageHearth/blob/main/llms-install.md).
 
 ### 5. Try it
 

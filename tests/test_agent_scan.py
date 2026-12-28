@@ -124,7 +124,7 @@ def test_orphans_missing_executable_and_duplicates(home, tmp_path):
     assert "second" in found.entries[1].reason
 
 
-@pytest.mark.parametrize("name", ["codex", "hermes", "opencode", "pi", "gemini"])
+@pytest.mark.parametrize("name", ["codex", "hermes", "opencode", "pi", "gemini", "agy"])
 def test_other_formats_are_found(home, name):
     client = connect.CLIENTS[name]
     connect.connect(client, COMMAND, skill=False)
@@ -230,3 +230,51 @@ def test_doctor_agents_layer_reports_unreadable_files(home):
     check = doctor.check_agents(InstallManifest(config.INSTALL_MANIFEST))
     assert check.status == doctor.WARN
     assert check.details["errors"][0]["agent"] == "claude-desktop"
+
+
+def test_agy_scan_entries_skills_and_doctor(home):
+    from imagehearth_mcp.provisioner import doctor
+
+    agy = connect.CLIENTS["agy"]
+    real = home / "bin" / "imagehearth-mcp"
+    real.parent.mkdir(parents=True)
+    real.write_text("", encoding="utf-8")
+
+    # Connect agy with real executable + skill, then add an orphan imageengine and a foreign entry
+    connect.connect(agy, str(real), skill=True)
+    values = json.loads(agy.path().read_text(encoding="utf-8"))
+    values["mcpServers"]["imageengine"] = {"command": str(home / "gone" / "imageengine-mcp")}
+    values["mcpServers"]["other"] = {"command": "/bin/other"}
+    agy.path().write_text(json.dumps(values), encoding="utf-8")
+
+    records = InstallManifest.load(config.INSTALL_MANIFEST)
+    found = agent_scan.scan(records, [agy])
+    by_name = {f.name: f for f in found.entries}
+    assert set(by_name) == {"imagehearth", "imageengine"}
+    assert by_name["imagehearth"].ours is True
+    assert by_name["imagehearth"].registered is True
+    assert by_name["imagehearth"].orphan is False
+    assert by_name["imageengine"].ours is True
+    assert by_name["imageengine"].orphan is True
+
+    # Skill states: owned -> identical -> modified
+    skill_dir = agy.skills() / "imagehearth"
+    assert found.skills[0].state == agent_scan.OWNED
+
+    check = doctor.check_agents(records)
+    assert check.status == doctor.WARN
+    assert "connect --remove agy" in check.fix
+    lines = doctor._agent_lines(check)
+    assert any("agy file: imagehearth" in line and "registered" in line for line in lines)
+    assert any("agy file: imageengine" in line and "ORPHAN" in line for line in lines)
+    assert any("skill agy: imagehearth owned" in line for line in lines)
+    payload = doctor.to_json([check])
+    agents_payload = payload["checks"][0]["details"]
+    assert any(e["agent"] == "agy" and e["name"] == "imageengine" and e["orphan"] for e in agents_payload["entries"])
+    assert any(s["agent"] == "agy" and s["state"] == "owned" for s in agents_payload["skills"])
+
+    records.forget(skill_dir)
+    records.save()
+    assert agent_scan.scan(records, [agy]).skills[0].state == agent_scan.IDENTICAL
+    (skill_dir / "SKILL.md").write_text("edited", encoding="utf-8")
+    assert agent_scan.scan(records, [agy]).skills[0].state == agent_scan.MODIFIED

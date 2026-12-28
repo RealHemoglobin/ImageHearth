@@ -10,7 +10,7 @@ You are helping a user install ImageHearth, an MCP server that generates and edi
 ## 2. Install the command
 
 ```bash
-uv tool install --python 3.13 imagehearth-mcp==1.1.0
+uv tool install --python 3.13 imagehearth-mcp==1.2.0
 ```
 
 If `imagehearth-mcp` isn't found afterwards, use the path from `uv tool dir --bin`, or run `uv tool update-shell` and open a new terminal.
@@ -22,7 +22,7 @@ imagehearth-mcp connect --list
 imagehearth-mcp connect <client>
 ```
 
-It makes a backup first and keeps the other entries. If your client isn't listed, run `imagehearth-mcp connect --print claude-desktop` and adapt the snippet: see [docs/agents.md](https://github.com/RealHemoglobin/ImageHearth/blob/main/docs/agents.md). Ask the user to restart the agent if the new tools don't appear.
+It makes a backup first and keeps the other entries (including Antigravity CLI with `agy`, Claude Code, Codex, Gemini CLI, opencode, Hermes and pi). If your client isn't listed, run `imagehearth-mcp connect --print claude-desktop` and adapt the snippet: see [docs/agents.md](https://github.com/RealHemoglobin/ImageHearth/blob/main/docs/agents.md). Ask the user to restart the agent if the new tools don't appear.
 
 ## 4. Choose with the user
 

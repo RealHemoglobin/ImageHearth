@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-28 (1.2.0)
+
+- ImageHearth 1.2.0. A minor release: Antigravity CLI (`agy`) support. The pinned ComfyUI (`v0.49.0`) and the install record format don't change.
+- Added `agy` (*Antigravity CLI*) to `connect`, `connect --detect`, `connect --print`, `connect --remove`, `uninstall` and `doctor`: registers the MCP server via `agy mcp add`/`remove` (with backup and verification on `~/.gemini/config/mcp_config.json`) and installs the ImageHearth skill in `~/.gemini/config/skills/imagehearth` (unless `--no-skill`).
+- Kept `gemini` (*Gemini CLI*, `~/.gemini/settings.json`) unchanged so both clients can coexist independently.
+
 ## 2026-12-23 (1.1.0)
 
 - ImageHearth 1.1.0. A minor release: 3D models. The pinned ComfyUI goes from 0.43.0 to 0.49.0; the install record format doesn't change. Stop your agent's generation and run `imagehearth-mcp update`.
